@@ -2,11 +2,12 @@
   "name": "campus-study-room",
   "version": "1.0.0",
   "private": true,
-  "description": "Campus study room chat using Node.js built-in HTTP, Vercel Serverless, and Neon Postgres",
+  "description": "Campus study room chat using Node.js built-in HTTP, Vercel, and Neon Postgres",
+  "main": "index.js",
   "scripts": {
-    "build": "node --check local-server.js && node --check lib/backend.js && node --check api/index.js && node --check public/client.js",
-    "local": "node local-server.js",
-    "dev": "node --watch local-server.js"
+    "build": "node --check index.js && node --check lib/backend.js && node --check public/client.js",
+    "start": "node index.js",
+    "dev": "node --watch index.js"
   },
   "engines": {
     "node": ">=24.0.0"
