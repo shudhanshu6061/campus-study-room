@@ -4,7 +4,7 @@
   "private": true,
   "description": "Campus study room chat using Node.js built-in HTTP, Vercel Serverless, and Neon Postgres",
   "scripts": {
-    "build": "node --check local-server.js && node --check lib/app.js && node --check api/index.js && node --check public/app.js",
+    "build": "node --check local-server.js && node --check lib/backend.js && node --check api/index.js && node --check public/client.js",
     "local": "node local-server.js",
     "dev": "node --watch local-server.js"
   },

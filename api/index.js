@@ -1,7 +1,7 @@
 let handleApi;
 let loadError;
 try {
-  ({ handleApi } = require('../lib/app'));
+  ({ handleApi } = require('../lib/backend'));
 } catch (err) {
   loadError = err;
 }

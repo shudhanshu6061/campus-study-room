@@ -1,12 +1,12 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { handleApi, ensureDb } = require('./lib/app');
+const { handleApi, ensureDb } = require('./lib/backend');
 
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/style.css', ['style.css', 'text/css']],
-  ['/app.js', ['app.js', 'text/javascript']]
+  ['/client.js', ['client.js', 'text/javascript']]
 ]);
 
 const server = http.createServer(async (req, res) => {
