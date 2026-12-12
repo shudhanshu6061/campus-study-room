@@ -14,7 +14,7 @@ let connected = false;
 let sending = false;
 let creatingRoom = false;
 let pendingImage = null;
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const POLL_INTERVAL_MS = 2000;
 
@@ -136,7 +136,7 @@ function selectImageFile(file) {
     return;
   }
   if (file.size > MAX_IMAGE_BYTES) {
-    el('error').textContent = 'Image must be 5 MB or smaller.';
+    el('error').textContent = 'Image must be 3 MB or smaller.';
     el('image-input').value = '';
     return;
   }
