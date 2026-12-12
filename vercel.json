@@ -2,6 +2,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "public",
   "rewrites": [
+    { "source": "/", "destination": "/index.html" },
     { "source": "/rooms", "destination": "/api/index" },
     { "source": "/messages", "destination": "/api/index" },
     { "source": "/sync", "destination": "/api/index" },
