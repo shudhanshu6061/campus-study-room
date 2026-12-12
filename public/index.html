@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Campus Study Room</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=Instrument+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap"><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body>
+<div class="shell">
+<header><span class="brand">Campus Study Room</span><span id="identity"></span></header>
+<main>
+  <aside>
+    <h2>Study rooms</h2>
+    <nav id="rooms" aria-label="Study rooms"></nav>
+    <button id="new-room" type="button"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg><span>New room</span></button>
+  </aside>
+  <section>
+    <div class="top"><h1 id="title">DAA</h1><div class="top-meta"><span id="joinees" aria-live="polite"></span><span id="status" role="status" data-state="connecting"><span class="dot" aria-hidden="true"></span><span class="status-text">Connecting</span></span></div></div>
+    <div id="feed" role="log" aria-label="Messages"></div>
+    <form id="compose">
+      <label for="message">Message to the room</label>
+      <div id="preview" hidden><img id="preview-img" alt="Selected image preview"><span id="preview-name"></span><button type="button" id="remove-image" class="secondary" aria-label="Remove image">Remove</button></div>
+      <div class="row"><input id="image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden><button type="button" id="attach" class="secondary" aria-label="Attach image" title="Attach image"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.5" cy="6.5" r="1"/><path d="M14 11l-3-3-5 5"/></svg></button><input id="message" maxlength="1000" autocomplete="off" placeholder="Message DAA"><button id="send">Send</button></div>
+      <small id="error" role="alert"></small>
+    </form>
+  </section>
+</main>
+</div>
+<dialog id="join"><form id="entry"><h2>Join a study room</h2><label for="name">Display name</label><input id="name" maxlength="32" required autocomplete="off" placeholder="Your name" autofocus><div class="actions"><button>Join chat</button></div></form></dialog>
+<dialog id="create-room"><form id="room-form"><h2>Create a study room</h2><label for="room-name">Room name</label><input id="room-name" maxlength="40" required autocomplete="off" placeholder="Operating Systems"><small id="room-error" role="alert"></small><div class="actions"><button type="button" id="cancel-room" class="secondary">Cancel</button><button id="create-room-submit">Create room</button></div></form></dialog>
+</body></html>

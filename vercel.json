@@ -1,0 +1,9 @@
+{
+  "rewrites": [
+    { "source": "/rooms", "destination": "/api/index" },
+    { "source": "/messages", "destination": "/api/index" },
+    { "source": "/sync", "destination": "/api/index" },
+    { "source": "/presence", "destination": "/api/index" },
+    { "source": "/uploads/(.*)", "destination": "/api/index" }
+  ]
+}
