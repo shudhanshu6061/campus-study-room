@@ -14,13 +14,26 @@ async function handler(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const asset = staticAssets.get(url.pathname);
   if (asset && req.method === 'GET') {
-    const body = fs.readFileSync(asset[0], 'utf8');
-    res.writeHead(200, {
-      'Content-Type': asset[1],
-      'Content-Length': Buffer.byteLength(body)
-    });
-    res.end(body);
-    return;
+    if (fs.existsSync(asset[0])) {
+      const body = fs.readFileSync(asset[0], 'utf8');
+      res.writeHead(200, {
+        'Content-Type': asset[1],
+        'Content-Length': Buffer.byteLength(body)
+      });
+      res.end(body);
+      return;
+    }
+    if (url.pathname === '/' && req.headers.host) {
+      const proto = req.headers['x-forwarded-proto'] || 'https';
+      const upstream = await fetch(`${proto}://${req.headers.host}/index.html`);
+      const body = await upstream.text();
+      res.writeHead(upstream.status, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Length': Buffer.byteLength(body)
+      });
+      res.end(body);
+      return;
+    }
   }
   await handleApi(req, res);
 }
