@@ -1,19 +1,58 @@
 # Campus Study Room
-A local college chat demo with two independent conversations, DAA and Placement Prep.
 
-## Run on Windows
-Install Node.js 24 LTS, extract the entire ZIP into a writable folder, and double-click start.bat. Keep the terminal open. Open http://127.0.0.1:3000 in a normal window and an InPrivate or Incognito window. Enter a different display name in each. No npm install, cloud account or database setup is needed. Ctrl+C stops the server.
+A private, account-based study room chat app built with Node.js built-in HTTP, Neon Postgres, and a responsive web UI. Students sign up or sign in, create their own study rooms, share invite links with classmates, and keep their rooms and chat history isolated per account.
 
-## Faculty demo
-1. Join DAA as Aman and Riya. Send a question as Aman and watch Riya receive it.
-2. Switch Riya to Placement Prep. Send a second question from Aman. Riya's current room stays quiet.
-3. Return Riya to DAA, refresh, and show the saved messages. Restart the server from the same folder to demonstrate persistence.
+## Features
 
-## How it works
-public/app.js opens an EventSource connection for the selected room. On Send, it posts the author's name and message to server.js. The server validates the input, inserts it into SQLite, then pushes a chat event to each connection in that room. Joining or reconnecting starts with the latest 100 messages in order. Switching rooms closes the old connection. sessionStorage remembers the display name and room across refreshes in a tab. Messages are stored in chat.sqlite beside the server.
+- **Student Authentication:** Email, password (`crypto.scryptSync` + `timingSafeEqual`), and display name stored in Postgres with `HttpOnly` cookie sessions (`/auth/signup`, `/auth/login`, `/auth/logout`, `/auth/me`).
+- **Private Per-Account Rooms:** Each student only sees rooms they created or joined via an invite link. No public room directory is exposed.
+- **Shareable Invite Links:** Copy a room's invite link (`/?join=<inviteCode>`). If an invited student is signed out, opening the link prompts them to sign in or create an account and then automatically joins the room.
+- **Delete or Leave Rooms:** Room owners can permanently delete a room and its messages (`DELETE /rooms?room=<slug>`); invited members can leave a room from either the sidebar trash icon or the room header.
+- **Image Sharing & In-App Lightbox:** Upload or paste PNG, JPEG, GIF, or WebP images (up to 3 MB), stored in Postgres (`uploads`) and viewed inside an in-app modal (`#image-viewer`) in the same tab.
+- **Live Presence & Sync:** Polls `/sync` every 2 seconds for new messages and active student count (`presence` table).
+- **Mobile-Optimized UI:** Responsive layout with stacked room header controls, touch-scrollable room list, safe-area padding, and `16px` mobile inputs to prevent iOS Safari auto-zoom.
 
-## Viva practice with Claude
-Open the extracted project in Claude Code, or attach server.js and public/app.js in Claude. Ask: “Trace a message from the Send button to the other browser using the actual functions in my files. Then quiz me one question at a time about room isolation, SQLite, reconnects and the difference between Server-Sent Events and WebSockets.”
+## Getting Started
 
-## Scope
-For a single-laptop demonstration. The server listens on loopback. Names are self-selected and rooms are open to each local participant. The app uses plain HTTP for sending and Server-Sent Events for receiving. Each connection receives an initial snapshot and then incremental updates.
+### Prerequisites
+- Node.js `>=24.0.0`
+- A Postgres database (such as Neon Postgres) with `DATABASE_URL` set in `.env.local` or `.env`
+
+### Install & Run
+```sh
+npm install
+npm run build
+npm start
+```
+
+For local development with auto-reload:
+```sh
+npm run dev
+```
+
+Open `http://127.0.0.1:3000` in your browser. Tables (`users`, `sessions`, `rooms`, `room_members`, `messages`, `uploads`, `presence`) are created automatically on startup by `ensureDb()` in [lib/backend.js](lib/backend.js).
+
+## Project Structure
+
+- [index.js](index.js) — HTTP server and static asset handler (`/` -> `public/index.html`, `/style.css`, `/client.js`), delegating API routes to `handleApi`.
+- [lib/backend.js](lib/backend.js) — Postgres connection pool, schema initialization (`ensureDb`), authentication/session handling, room membership & invite logic, message persistence, image uploads, and presence tracking.
+- [public/index.html](public/index.html) — App shell and `<dialog>` modals for auth, room creation, delete/leave confirmation, and image preview.
+- [public/client.js](public/client.js) — Client state, auth/invite flow, polling sync loop, room CRUD, clipboard image paste/upload, and same-tab image lightbox.
+- [public/style.css](public/style.css) — Desktop and mobile styles (`@media (max-width: 680px)`).
+
+## API Overview
+
+| Endpoint | Method | Auth | Description |
+|---|---|---|---|
+| `/auth/me` | `GET` | Optional | Returns current signed-in user or `401` |
+| `/auth/signup` | `POST` | Public | Creates account and sets `csr_session` cookie |
+| `/auth/login` | `POST` | Public | Verifies credentials and sets `csr_session` cookie |
+| `/auth/logout` | `POST` | Public | Deletes session and clears cookie |
+| `/rooms` | `GET` | Required | Lists rooms the signed-in user created or joined |
+| `/rooms` | `POST` | Required | Creates a new room with a unique `inviteCode` |
+| `/rooms?room=<slug>` | `DELETE` | Required | Deletes room (owner) or leaves room (member) |
+| `/rooms/join` | `POST` | Required | Joins a room using `{ inviteCode }` |
+| `/sync?room=<slug>` | `GET` | Member | Returns room list, new messages, and active count |
+| `/messages?room=<slug>` | `POST` | Member | Posts a text and/or image message |
+| `/presence?room=<slug>` | `POST`/`DELETE` | Member | Removes client presence on leave/pagehide |
+| `/uploads/<filename>` | `GET` | Required | Serves uploaded image bytes from Postgres |
