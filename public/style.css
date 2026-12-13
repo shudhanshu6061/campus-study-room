@@ -150,6 +150,13 @@ button:focus-visible, input:focus-visible {
   outline-offset: 2px;
 }
 
+.room-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
 nav button, #new-room {
   display: flex;
   align-items: center;
@@ -163,8 +170,37 @@ nav button, #new-room {
   font-weight: 400;
 }
 
+nav .room-select {
+  flex: 1;
+  min-width: 0;
+}
+
+nav .room-select span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+nav .room-delete {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+nav .room-delete:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.1);
+  color: var(--danger);
+}
+
 nav button .icon, #new-room .icon {
   color: var(--text-muted);
+}
+
+nav .room-delete:hover:not(:disabled) .icon {
+  color: var(--danger);
 }
 
 nav button:hover:not([aria-current=true]) {
@@ -686,7 +722,9 @@ button.danger-outline:hover:not(:disabled) {
   aside::-webkit-scrollbar { display: none; }
   aside h2 { display: none; }
   nav { display: flex; gap: 6px; flex: 1; }
+  .room-item { flex-shrink: 0; }
   nav button { width: auto; white-space: nowrap; flex-shrink: 0; }
+  nav .room-delete { width: 28px; height: 28px; }
   #new-room { margin-top: 0; width: auto; white-space: nowrap; flex-shrink: 0; }
   section { flex: 1; min-height: 0; }
   .top {

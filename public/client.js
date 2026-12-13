@@ -17,6 +17,7 @@ let connected = false;
 let sending = false;
 let creatingRoom = false;
 let deletingRoom = false;
+let pendingDeleteSlug = '';
 let pendingImage = null;
 let copyResetTimer = null;
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
@@ -30,6 +31,17 @@ function hashIcon() {
   svg.setAttribute('aria-hidden', 'true');
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   path.setAttribute('d', 'M3 6h10M3 10h10M6.5 2.5l-1 11M10.5 2.5l-1 11');
+  svg.append(path);
+  return svg;
+}
+
+function trashIcon() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M2.5 4.5h11M6 4.5V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M12 4.5v8a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 4 12.5v-8');
   svg.append(path);
   return svg;
 }
@@ -68,8 +80,12 @@ function renderRooms() {
   const nav = el('rooms');
   nav.replaceChildren();
   for (const item of rooms) {
+    const row = document.createElement('div');
+    row.className = 'room-item';
+
     const btn = document.createElement('button');
     btn.type = 'button';
+    btn.className = 'room-select';
     btn.dataset.room = item.slug;
     btn.setAttribute('aria-current', String(item.slug === room));
     const label = document.createElement('span');
@@ -78,7 +94,18 @@ function renderRooms() {
     btn.onclick = () => {
       if (!sending && btn.dataset.room !== room) openRoom(btn.dataset.room);
     };
-    nav.append(btn);
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'room-delete';
+    const actionLabel = item.isOwner ? 'Delete' : 'Leave';
+    delBtn.setAttribute('aria-label', `${actionLabel} ${item.name}`);
+    delBtn.title = `${actionLabel} ${item.name}`;
+    delBtn.append(trashIcon());
+    delBtn.onclick = () => promptDeleteRoom(item);
+
+    row.append(btn, delBtn);
+    nav.append(row);
   }
 }
 
@@ -524,9 +551,9 @@ el('copy-link').onclick = async () => {
   }, 2000);
 };
 
-el('delete-room').onclick = () => {
-  const info = getRoomInfo(room);
+function promptDeleteRoom(info) {
   if (!info || deletingRoom) return;
+  pendingDeleteSlug = info.slug;
   const isOwner = Boolean(info.isOwner);
   el('delete-room-heading').textContent = isOwner ? `Delete "${info.name}"?` : `Leave "${info.name}"?`;
   el('delete-room-text').textContent = isOwner
@@ -535,13 +562,18 @@ el('delete-room').onclick = () => {
   el('confirm-delete-submit').textContent = isOwner ? 'Delete room' : 'Leave room';
   el('delete-room-error').textContent = '';
   el('confirm-delete').showModal();
-};
+}
 
-el('cancel-delete').onclick = () => el('confirm-delete').close();
+el('delete-room').onclick = () => promptDeleteRoom(getRoomInfo(room));
+
+el('cancel-delete').onclick = () => {
+  pendingDeleteSlug = '';
+  el('confirm-delete').close();
+};
 
 el('delete-room-form').onsubmit = async event => {
   event.preventDefault();
-  const targetSlug = room;
+  const targetSlug = pendingDeleteSlug || room;
   if (!targetSlug || deletingRoom) return;
   deletingRoom = true;
   el('confirm-delete-submit').disabled = true;
@@ -551,6 +583,7 @@ el('delete-room-form').onsubmit = async event => {
       method: 'DELETE'
     });
     if (response.status === 401) {
+      pendingDeleteSlug = '';
       el('confirm-delete').close();
       handleUnauthorized();
       return;
@@ -559,11 +592,14 @@ el('delete-room-form').onsubmit = async event => {
       el('delete-room-error').textContent = await response.text() || 'Could not remove room.';
       return;
     }
+    pendingDeleteSlug = '';
     rooms = rooms.filter(item => item.slug !== targetSlug);
     renderRooms();
     el('confirm-delete').close();
-    if (rooms.length) openRoom(rooms[0].slug);
-    else showNoRoomsState();
+    if (targetSlug === room) {
+      if (rooms.length) openRoom(rooms[0].slug);
+      else showNoRoomsState();
+    }
   } catch {
     el('delete-room-error').textContent = 'Could not remove room — please try again.';
   } finally {
