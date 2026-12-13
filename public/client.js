@@ -16,6 +16,7 @@ let lastMessageId = 0;
 let connected = false;
 let sending = false;
 let creatingRoom = false;
+let deletingRoom = false;
 let pendingImage = null;
 let copyResetTimer = null;
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
@@ -93,6 +94,7 @@ function showNoRoomsState(noticeText) {
   sessionStorage.removeItem('room');
   el('title').textContent = 'Your study rooms';
   el('copy-link').hidden = true;
+  el('delete-room').hidden = true;
   el('status').hidden = true;
   el('compose').hidden = true;
   setJoinees(null);
@@ -229,6 +231,7 @@ function handleUnauthorized() {
   el('identity').textContent = '';
   el('logout-btn').hidden = true;
   el('copy-link').hidden = true;
+  el('delete-room').hidden = true;
   el('status').hidden = true;
   el('compose').hidden = true;
   setJoinees(null);
@@ -251,6 +254,18 @@ async function syncLoop(gen, targetRoom) {
     if (gen !== syncGeneration) return;
     if (response.status === 401) {
       handleUnauthorized();
+      return;
+    }
+    if (response.status === 403 || response.status === 404) {
+      const listRes = await fetch('/rooms').catch(() => null);
+      if (listRes?.ok) {
+        applyRooms(await listRes.json());
+      } else {
+        rooms = rooms.filter(item => item.slug !== targetRoom);
+        renderRooms();
+      }
+      if (rooms.length) openRoom(rooms[0].slug);
+      else showNoRoomsState('This room is no longer available.');
       return;
     }
     if (!response.ok) throw new Error();
@@ -311,6 +326,8 @@ function openRoom(next) {
   el('title').textContent = info.name;
   el('copy-link').hidden = !info.inviteCode;
   el('copy-link').textContent = 'Copy room link';
+  el('delete-room').hidden = false;
+  el('delete-room').textContent = info.isOwner ? 'Delete room' : 'Leave room';
   el('status').hidden = false;
   el('compose').hidden = false;
   setJoinees(null);
@@ -505,6 +522,54 @@ el('copy-link').onclick = async () => {
   copyResetTimer = setTimeout(() => {
     el('copy-link').textContent = 'Copy room link';
   }, 2000);
+};
+
+el('delete-room').onclick = () => {
+  const info = getRoomInfo(room);
+  if (!info || deletingRoom) return;
+  const isOwner = Boolean(info.isOwner);
+  el('delete-room-heading').textContent = isOwner ? `Delete "${info.name}"?` : `Leave "${info.name}"?`;
+  el('delete-room-text').textContent = isOwner
+    ? 'This permanently deletes the room and all its messages for everyone.'
+    : 'This removes the room from your account. You can rejoin later with the room link.';
+  el('confirm-delete-submit').textContent = isOwner ? 'Delete room' : 'Leave room';
+  el('delete-room-error').textContent = '';
+  el('confirm-delete').showModal();
+};
+
+el('cancel-delete').onclick = () => el('confirm-delete').close();
+
+el('delete-room-form').onsubmit = async event => {
+  event.preventDefault();
+  const targetSlug = room;
+  if (!targetSlug || deletingRoom) return;
+  deletingRoom = true;
+  el('confirm-delete-submit').disabled = true;
+  el('delete-room-error').textContent = '';
+  try {
+    const response = await fetch('/rooms?room=' + encodeURIComponent(targetSlug), {
+      method: 'DELETE'
+    });
+    if (response.status === 401) {
+      el('confirm-delete').close();
+      handleUnauthorized();
+      return;
+    }
+    if (!response.ok) {
+      el('delete-room-error').textContent = await response.text() || 'Could not remove room.';
+      return;
+    }
+    rooms = rooms.filter(item => item.slug !== targetSlug);
+    renderRooms();
+    el('confirm-delete').close();
+    if (rooms.length) openRoom(rooms[0].slug);
+    else showNoRoomsState();
+  } catch {
+    el('delete-room-error').textContent = 'Could not remove room — please try again.';
+  } finally {
+    deletingRoom = false;
+    el('confirm-delete-submit').disabled = false;
+  }
 };
 
 el('new-room').onclick = () => {

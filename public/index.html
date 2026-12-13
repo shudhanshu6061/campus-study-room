@@ -19,6 +19,7 @@
       <h1 id="title">Select a room</h1>
       <div class="top-meta">
         <button id="copy-link" type="button" class="secondary" hidden>Copy room link</button>
+        <button id="delete-room" type="button" class="danger-outline" hidden>Delete room</button>
         <span id="joinees" aria-live="polite"></span>
         <span id="status" role="status" data-state="connecting" hidden><span class="dot" aria-hidden="true"></span><span class="status-text">Connecting</span></span>
       </div>
@@ -70,6 +71,18 @@
     <div class="actions">
       <button type="button" id="cancel-room" class="secondary">Cancel</button>
       <button id="create-room-submit">Create room</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirm-delete">
+  <form id="delete-room-form">
+    <h2 id="delete-room-heading">Delete room?</h2>
+    <p id="delete-room-text" class="dialog-copy"></p>
+    <small id="delete-room-error" role="alert"></small>
+    <div class="actions">
+      <button type="button" id="cancel-delete" class="secondary">Cancel</button>
+      <button id="confirm-delete-submit" type="submit" class="danger">Delete room</button>
     </div>
   </form>
 </dialog>

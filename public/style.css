@@ -65,13 +65,13 @@ header {
   color: var(--text-secondary);
 }
 
-#logout-btn, #copy-link {
+#logout-btn, #copy-link, #delete-room {
   height: 32px;
   padding: 0 12px;
   font-size: 13px;
 }
 
-#logout-btn[hidden], #copy-link[hidden], #status[hidden], #compose[hidden] {
+#logout-btn[hidden], #copy-link[hidden], #delete-room[hidden], #status[hidden], #compose[hidden] {
   display: none;
 }
 
@@ -459,14 +459,20 @@ small {
   font-size: 13px;
 }
 
-#error, #room-error, #auth-error {
+#error, #room-error, #auth-error, #delete-room-error {
   display: block;
   margin-top: 8px;
   color: var(--danger);
 }
 
-#error:empty, #room-error:empty, #auth-error:empty {
+#error:empty, #room-error:empty, #auth-error:empty, #delete-room-error:empty {
   display: none;
+}
+
+.dialog-copy {
+  font-size: 14px;
+  color: var(--text-secondary);
+  line-height: 1.5;
 }
 
 .auth-note {
@@ -617,25 +623,101 @@ button.secondary:hover:not(:disabled) {
   background: var(--raised-hover);
 }
 
+button.danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+button.danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+button.danger-outline {
+  background: transparent;
+  color: var(--danger);
+  border: 1px solid rgba(220, 38, 38, 0.28);
+}
+
+button.danger-outline:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.08);
+  border-color: rgba(220, 38, 38, 0.45);
+}
+
 @media (max-width: 680px) {
-  .shell { padding: 12px; gap: 12px; }
-  main { display: flex; flex-direction: column; }
+  .shell {
+    padding: 10px 10px max(10px, env(safe-area-inset-bottom));
+    gap: 10px;
+  }
+  header {
+    padding: 0 2px;
+    gap: 8px;
+  }
+  .brand {
+    font-size: 17px;
+    white-space: nowrap;
+  }
+  .header-account {
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  #identity {
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  main {
+    display: flex;
+    flex-direction: column;
+    border-radius: 14px;
+  }
   aside {
     border-right: 0;
     border-bottom: 1px solid var(--hairline);
-    padding: 12px;
+    padding: 10px 12px;
     flex-direction: row;
     align-items: center;
     gap: 8px;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    flex-shrink: 0;
   }
+  aside::-webkit-scrollbar { display: none; }
   aside h2 { display: none; }
-  nav { display: flex; gap: 4px; flex: 1; }
-  nav button { width: auto; white-space: nowrap; }
+  nav { display: flex; gap: 6px; flex: 1; }
+  nav button { width: auto; white-space: nowrap; flex-shrink: 0; }
   #new-room { margin-top: 0; width: auto; white-space: nowrap; flex-shrink: 0; }
-  section { flex: 1; }
-  .top { padding: 0 16px; height: 56px; }
-  #feed { padding: 16px; }
-  #compose { padding: 12px 16px 16px; }
+  section { flex: 1; min-height: 0; }
+  .top {
+    height: auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 14px;
+  }
+  h1 {
+    font-size: 20px;
+  }
+  .top-meta {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  #copy-link, #delete-room {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  #joinees {
+    padding: 3px 8px;
+    font-size: 12px;
+  }
+  #status {
+    margin-left: auto;
+    font-size: 12px;
+  }
+  #feed { padding: 14px; gap: 14px; }
+  #compose { padding: 10px 14px 12px; }
+  input { font-size: 16px; }
   #image-viewer { width: calc(100vw - 24px); padding: 12px; }
 }
