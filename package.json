@@ -5,7 +5,7 @@
   "description": "Campus study room chat using Node.js built-in HTTP, Vercel, and Neon Postgres",
   "main": "index.js",
   "scripts": {
-    "build": "node --check index.js && node --check lib/backend.js && node --check public/client.js",
+    "build": "esbuild src/client.jsx --bundle --format=iife --minify --outfile=public/client.js && node --check index.js && node --check lib/backend.js && node --check public/client.js",
     "start": "node index.js",
     "dev": "node --watch index.js"
   },
@@ -15,6 +15,13 @@
   "dependencies": {
     "@neon/config": "^1.14.20",
     "@neon/env": "^2.1.23",
-    "pg": "^8.23.1"
+    "lucide-react": "^1.94.0",
+    "motion": "^15.0.3",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }
