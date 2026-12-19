@@ -126,7 +126,7 @@ export default function PomodoroPanel({
           </div>
           <button
             type="button"
-            className="secondary btn-sm"
+            className="secondary btn-sm pomo-sound-btn"
             aria-label={soundEnabled ? 'Mute completion chime' : 'Enable completion chime'}
             onClick={onToggleSound}
           >

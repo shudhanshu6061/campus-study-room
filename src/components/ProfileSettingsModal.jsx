@@ -154,6 +154,8 @@ export default function ProfileSettingsModal({
             <Avatar name={name || user?.name || 'S'} avatarUrl={user?.avatarUrl} size="lg" />
             <input
               ref={avatarInputRef}
+              id="prof-avatar-input"
+              name="avatar"
               type="file"
               accept="image/png,image/jpeg,image/gif,image/webp"
               hidden

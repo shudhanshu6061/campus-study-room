@@ -9,9 +9,14 @@ import {
   FolderOpen,
   HelpCircle,
   ListChecks,
+  RefreshCw,
   Target,
   Timer
 } from 'lucide-react';
+
+function plural(n, singular, pluralWord) {
+  return `${n} ${n === 1 ? singular : pluralWord || `${singular}s`}`;
+}
 
 function formatMinutes(mins) {
   if (!mins || mins <= 0) return '0m';
@@ -25,6 +30,7 @@ export default function DashboardPanel({
   user,
   data,
   loading,
+  onRefresh,
   onOpenRoom,
   onUpdateDailyGoal
 }) {
@@ -46,7 +52,7 @@ export default function DashboardPanel({
   const upcomingDeadlines = data?.upcomingDeadlines || [];
   const recentActivity = data?.recentActivity || [];
 
-  const goalMinutes = stats.dailyGoalMinutes || user?.dailyGoalMinutes || 120;
+  const goalMinutes = user?.dailyGoalMinutes || stats.dailyGoalMinutes || 120;
   const goalPct = Math.min(100, Math.round(((stats.todayMinutes || 0) / Math.max(1, goalMinutes)) * 100));
   const chartMax = Math.max(goalMinutes, ...weeklyChart.map(d => d.minutes), 30);
 
@@ -71,10 +77,27 @@ export default function DashboardPanel({
           <p className="panel-sub">
             {user?.college ? `${user.college}` : 'Your personal collaborative learning analytics'}
             {user?.branch ? ` · ${user.branch}` : ''}
-            {user?.semester ? ` · Sem ${user.semester}` : ''}
+            {user?.semester
+              ? ` · ${/^sem\b/i.test(user.semester.trim()) ? user.semester.trim() : `Sem ${user.semester.trim()}`}`
+              : ''}
           </p>
         </div>
-        <div className="dash-goal-pill">
+        <div className="dash-header-actions">
+          {onRefresh && (
+            <button
+              type="button"
+              id="dash-refresh-btn"
+              className="secondary btn-sm"
+              disabled={loading}
+              aria-label="Refresh dashboard"
+              title="Refresh analytics"
+              onClick={onRefresh}
+            >
+              <RefreshCw className={`icon-xs ${loading ? 'spin' : ''}`} aria-hidden="true" />
+              <span className="hide-xs">Refresh</span>
+            </button>
+          )}
+          <div className="dash-goal-pill">
           <Target className="icon-xs" aria-hidden="true" />
           <span>Daily goal: {formatMinutes(goalMinutes)} ({goalPct}%)</span>
           <button
@@ -87,6 +110,7 @@ export default function DashboardPanel({
           >
             {editingGoal ? 'Cancel' : 'Edit goal'}
           </button>
+          </div>
         </div>
       </div>
 
@@ -118,29 +142,29 @@ export default function DashboardPanel({
         <div className="dash-kpi-card">
           <span className="kpi-label"><Timer className="icon-xs" aria-hidden="true" /> Weekly Study</span>
           <strong className="kpi-val">{formatMinutes(stats.weeklyMinutes)}</strong>
-          <span className="kpi-sub">{stats.completedPomodoros || 0} focus sessions total</span>
+          <span className="kpi-sub">{plural(stats.completedPomodoros || 0, 'focus session')} total</span>
         </div>
         <div className="dash-kpi-card">
           <span className="kpi-label"><Flame className="icon-xs" aria-hidden="true" /> Study Streak</span>
-          <strong className="kpi-val">{stats.studyStreakDays || 0} days</strong>
-          <span className="kpi-sub">{stats.totalRoomsJoined || 0} study rooms joined</span>
+          <strong className="kpi-val">{plural(stats.studyStreakDays || 0, 'day')}</strong>
+          <span className="kpi-sub">{plural(stats.totalRoomsJoined || 0, 'study room')} joined</span>
         </div>
         <div className="dash-kpi-card">
           <span className="kpi-label"><HelpCircle className="icon-xs" aria-hidden="true" /> Doubts Solved</span>
           <strong className="kpi-val">{stats.questionsSolved || 0}</strong>
-          <span className="kpi-sub">{stats.resourcesShared || 0} resources shared</span>
+          <span className="kpi-sub">{plural(stats.resourcesShared || 0, 'resource')} shared</span>
         </div>
         <div className="dash-kpi-card">
           <span className="kpi-label"><Award className="icon-xs" aria-hidden="true" /> Quiz Performance</span>
           <strong className="kpi-val">{stats.averageQuizScorePct || 0}% avg</strong>
           <span className="kpi-sub">
-            Best: {stats.bestQuizScorePct || 0}% ({stats.quizAttemptsCount || 0} attempts)
+            Best: {stats.bestQuizScorePct || 0}% ({plural(stats.quizAttemptsCount || 0, 'attempt')})
           </span>
         </div>
         <div className="dash-kpi-card">
           <span className="kpi-label"><ListChecks className="icon-xs" aria-hidden="true" /> Pending Tasks</span>
           <strong className="kpi-val">{stats.pendingTasks || 0}</strong>
-          <span className="kpi-sub">{upcomingDeadlines.length} upcoming deadlines</span>
+          <span className="kpi-sub">{plural(upcomingDeadlines.length, 'upcoming deadline')}</span>
         </div>
       </div>
 
@@ -177,7 +201,7 @@ export default function DashboardPanel({
         <section className="dash-card">
           <div className="dash-card-head">
             <h3>Recent Quiz Scores</h3>
-            <span className="panel-sub">Last {quizTrend.length} attempts</span>
+            <span className="panel-sub">Last {plural(quizTrend.length, 'attempt')}</span>
           </div>
           {quizTrend.length === 0 ? (
             <p className="panel-empty">Take a live quiz in any room to chart your score progression.</p>
@@ -189,7 +213,9 @@ export default function DashboardPanel({
                   <div className="bar-track">
                     <div className="bar-fill met-goal" style={{ height: `${Math.max(4, item.percentage)}%` }} />
                   </div>
-                  <span className="bar-label">{item.title.slice(0, 6)}</span>
+                  <span className="bar-label">
+                    {item.title.slice(0, quizTrend.length <= 2 ? 20 : quizTrend.length <= 4 ? 14 : 9)}
+                  </span>
                 </div>
               ))}
             </div>

@@ -270,6 +270,8 @@ export default function TasksPanel({
 
                 <div className="task-card-controls">
                   <select
+                    id={`task-status-${t.id}`}
+                    name={`taskStatus-${t.id}`}
                     aria-label={`Status for ${t.title}`}
                     value={t.status}
                     disabled={!canEdit}

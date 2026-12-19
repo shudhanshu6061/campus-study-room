@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Avatar from './Avatar';
-import { RefreshCw, Shield, Trash2, UserMinus, X } from 'lucide-react';
+import { Copy, RefreshCw, Shield, Trash2, UserMinus, X } from 'lucide-react';
 
 const ICON_OPTIONS = [
   { id: 'hash', label: '# Default' },
@@ -23,10 +23,12 @@ export default function RoomSettingsModal({
   onUpdateRole,
   onRemoveMember,
   onRegenerateInvite,
+  onCopyInvite,
   onUpdateNotifyPref,
   onPromptDeleteOrLeave
 }) {
   const dialogRef = useRef(null);
+  const initKeyRef = useRef('');
   const [tab, setTab] = useState('general');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -39,7 +41,13 @@ export default function RoomSettingsModal({
   const canModerate = room?.isOwner || room?.role === 'moderator';
 
   useEffect(() => {
-    if (!room) return;
+    if (!open || !room) {
+      if (!open) initKeyRef.current = '';
+      return;
+    }
+    const key = `${room.slug}:${open}`;
+    if (initKeyRef.current === key) return;
+    initKeyRef.current = key;
     setName(room.name || '');
     setDescription(room.description || '');
     setIcon(room.icon || 'hash');
@@ -173,19 +181,35 @@ export default function RoomSettingsModal({
                 <strong>Invitation Link</strong>
                 <p className="panel-sub">Regenerating invalidates the previous invite URL immediately.</p>
               </div>
-              <button
-                type="button"
-                id="regen-invite-btn"
-                className="secondary btn-sm"
-                onClick={async () => {
-                  const res = await onRegenerateInvite();
-                  if (res?.error) setErr(res.error);
-                  else setMsg('New invite link generated.');
-                }}
-              >
-                <RefreshCw className="icon-xs" aria-hidden="true" />
-                <span>Regenerate</span>
-              </button>
+              <div className="invite-regen-actions">
+                {onCopyInvite && room.inviteCode && (
+                  <button
+                    type="button"
+                    id="modal-copy-invite-btn"
+                    className="secondary btn-sm"
+                    onClick={() => {
+                      onCopyInvite();
+                      setMsg('Invite link copied.');
+                    }}
+                  >
+                    <Copy className="icon-xs" aria-hidden="true" />
+                    <span>Copy Link</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  id="regen-invite-btn"
+                  className="secondary btn-sm"
+                  onClick={async () => {
+                    const res = await onRegenerateInvite();
+                    if (res?.error) setErr(res.error);
+                    else setMsg('New invite link generated.');
+                  }}
+                >
+                  <RefreshCw className="icon-xs" aria-hidden="true" />
+                  <span>Regenerate</span>
+                </button>
+              </div>
             </div>
           )}
 

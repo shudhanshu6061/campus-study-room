@@ -1780,6 +1780,8 @@ function App() {
           const data = await res.json();
           setDoubts(Array.isArray(data.doubts) ? data.doubts : []);
         }
+      } catch {
+        if (active) showToast('Connection issue loading doubts. Retrying on next action.');
       } finally {
         if (active) setDoubtsLoading(false);
       }
@@ -1808,6 +1810,8 @@ function App() {
           const data = await res.json();
           setResources(Array.isArray(data.resources) ? data.resources : []);
         }
+      } catch {
+        if (active) showToast('Connection issue loading resources.');
       } finally {
         if (active) setResourcesLoading(false);
       }
@@ -1935,6 +1939,9 @@ function App() {
       .then(data => {
         if (active && data?.quizzes) setQuizzes(data.quizzes);
       })
+      .catch(() => {
+        if (active) showToast('Connection issue loading quizzes.');
+      })
       .finally(() => {
         if (active) setQuizzesLoading(false);
       });
@@ -1951,11 +1958,15 @@ function App() {
       mine: taskMineOnly ? '1' : '0',
       q: taskSearchQuery.trim()
     });
-    const res = await apiFetch(`/tasks?${params.toString()}`);
-    if (res.ok && roomRef.current === room) {
-      const data = await res.json();
-      setTasks(Array.isArray(data.tasks) ? data.tasks : []);
-      if (data.summary) setTaskSummary(data.summary);
+    try {
+      const res = await apiFetch(`/tasks?${params.toString()}`);
+      if (res.ok && roomRef.current === room) {
+        const data = await res.json();
+        setTasks(Array.isArray(data.tasks) ? data.tasks : []);
+        if (data.summary) setTaskSummary(data.summary);
+      }
+    } catch {
+      showToast('Connection issue loading tasks.');
     }
   }, [room, taskStatusFilter, taskMineOnly, taskSearchQuery]);
 
@@ -2094,6 +2105,8 @@ function App() {
     try {
       const res = await apiFetch('/dashboard');
       if (res.ok) setDashboardData(await res.json());
+    } catch {
+      showToast('Could not refresh dashboard right now.');
     } finally {
       setDashboardLoading(false);
     }
@@ -2156,7 +2169,18 @@ function App() {
     const data = await res.json();
     if (data.user) {
       setCurrentUser(data.user);
-      if (mainView === 'dashboard') loadDashboardData();
+      setDashboardData(prev =>
+        prev
+          ? {
+              ...prev,
+              stats: {
+                ...prev.stats,
+                dailyGoalMinutes: data.user.dailyGoalMinutes
+              }
+            }
+          : prev
+      );
+      if (mainView === 'dashboard') await loadDashboardData();
     }
     showToast('Profile updated');
     return { ok: true };
@@ -2334,7 +2358,7 @@ function App() {
               </button>
               <span className="brand">
                 <BookOpen className="brand-icon" aria-hidden="true" />
-                <span>Campus Study Room</span>
+                <span className="brand-text">Campus Study Room</span>
               </span>
             </div>
             <div className="header-account">
@@ -2350,6 +2374,7 @@ function App() {
               <button
                 type="button"
                 className="identity-chip"
+                aria-label={`Edit profile for ${currentUser.name}`}
                 title="Edit student profile"
                 onClick={() => {
                   setProfileModalTab('profile');
@@ -2516,6 +2541,7 @@ function App() {
                   user={currentUser}
                   data={dashboardData}
                   loading={dashboardLoading}
+                  onRefresh={loadDashboardData}
                   onOpenRoom={(targetSlug, targetTab) => {
                     openRoom(targetSlug);
                     if (targetTab) setActiveTab(targetTab);
@@ -3355,6 +3381,7 @@ function App() {
             onUpdateRole={handleUpdateMemberRole}
             onRemoveMember={handleRemoveRoomMember}
             onRegenerateInvite={handleRegenerateInvite}
+            onCopyInvite={handleCopyLink}
             onUpdateNotifyPref={handleUpdateNotifyPref}
             onPromptDeleteOrLeave={promptDeleteRoom}
           />

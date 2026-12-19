@@ -246,6 +246,9 @@ export default function QuizzesPanel({
 
                 <div className="field">
                   <input
+                    id={`quiz-q-prompt-${qIdx}`}
+                    name={`questionPrompt-${qIdx}`}
+                    aria-label={`Question ${qIdx + 1} prompt`}
                     placeholder="Question prompt…"
                     maxLength={500}
                     required
@@ -273,6 +276,9 @@ export default function QuizzesPanel({
                         }
                       />
                       <input
+                        id={`quiz-q-${qIdx}-opt-${oIdx}`}
+                        name={`question-${qIdx}-opt-${oIdx}`}
+                        aria-label={`Question ${qIdx + 1} option ${oIdx + 1}`}
                         placeholder={`Option ${oIdx + 1}`}
                         maxLength={200}
                         required={oIdx < 2}
@@ -296,6 +302,9 @@ export default function QuizzesPanel({
 
                 <div className="field">
                   <input
+                    id={`quiz-q-exp-${qIdx}`}
+                    name={`questionExplanation-${qIdx}`}
+                    aria-label={`Question ${qIdx + 1} explanation`}
                     placeholder="Answer explanation (shown after submission)…"
                     maxLength={600}
                     value={q.explanation}
