@@ -1,6 +1,8 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const zlib = require('node:zlib');
+const crypto = require('node:crypto');
 const { ensureDb, closePool } = require('./lib/db');
 const { createApiHandler, rateLimiter } = require('./lib/backend');
 const { createRealtimeServer } = require('./lib/realtime');
@@ -12,6 +14,35 @@ const staticAssets = new Map([
   ['/style.css', [path.join(__dirname, 'public', 'style.css'), 'text/css; charset=utf-8', false]],
   ['/client.js', [path.join(__dirname, 'public', 'client.js'), 'text/javascript; charset=utf-8', false]]
 ]);
+
+const assetCache = new Map();
+
+async function getPreparedAsset(filePath) {
+  const stat = await fs.promises.stat(filePath).catch(() => null);
+  if (!stat || !stat.isFile()) return null;
+  const cached = assetCache.get(filePath);
+  if (cached && cached.mtimeMs === stat.mtimeMs) return cached;
+
+  const raw = await fs.promises.readFile(filePath);
+  const entry = {
+    mtimeMs: stat.mtimeMs,
+    etag: `"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16)}"`,
+    raw,
+    gzip: zlib.gzipSync(raw, { level: 6 }),
+    br: zlib.brotliCompressSync(raw, {
+      params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 }
+    })
+  };
+  assetCache.set(filePath, entry);
+  return entry;
+}
+
+function selectAssetEncoding(req, entry) {
+  const accept = String(req.headers['accept-encoding'] || '');
+  if (accept.includes('br')) return ['br', entry.br];
+  if (accept.includes('gzip')) return ['gzip', entry.gzip];
+  return [null, entry.raw];
+}
 
 function createAppServer() {
   let realtime = null;
@@ -36,12 +67,14 @@ function createAppServer() {
     const asset = staticAssets.get(url.pathname);
     if (asset && (req.method === 'GET' || req.method === 'HEAD')) {
       const [filePath, contentType, isHtml] = asset;
-      if (fs.existsSync(filePath)) {
-        const body = await fs.promises.readFile(filePath);
+      const prepared = await getPreparedAsset(filePath);
+      if (prepared) {
+        const [encoding, payload] = selectAssetEncoding(req, prepared);
         const headers = {
           'Content-Type': contentType,
-          'Content-Length': body.length,
-          'Cache-Control': isHtml ? 'no-cache' : 'public, max-age=300',
+          'Cache-Control': isHtml ? 'no-cache' : 'public, max-age=3600',
+          Vary: 'Accept-Encoding',
+          ETag: prepared.etag,
           ...getSecurityHeaders(isHtml)
         };
         if (isHtml) {
@@ -50,8 +83,15 @@ function createAppServer() {
             headers['Set-Cookie'] = csrf.setCookie;
           }
         }
+        if (!isHtml && req.headers['if-none-match'] === prepared.etag) {
+          res.writeHead(304, headers);
+          res.end();
+          return;
+        }
+        if (encoding) headers['Content-Encoding'] = encoding;
+        headers['Content-Length'] = payload.length;
         res.writeHead(200, headers);
-        res.end(req.method === 'HEAD' ? undefined : body);
+        res.end(req.method === 'HEAD' ? undefined : payload);
         return;
       }
       if (url.pathname === '/' && req.headers.host) {

@@ -182,7 +182,14 @@ function App() {
     return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   });
   const [currentUser, setCurrentUser] = useState(null);
-  const [authChecked, setAuthChecked] = useState(false);
+  const [authChecked, setAuthChecked] = useState(() => {
+    try {
+      const hasInvite = Boolean(new URLSearchParams(window.location.search).get('join'));
+      return !hasInvite && localStorage.getItem('csr_has_session') !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [rooms, setRooms] = useState([]);
   const [room, setRoom] = useState(() => sessionStorage.getItem('room') || '');
   const [messages, setMessages] = useState([]);
@@ -495,6 +502,9 @@ function App() {
     lastMessageIdRef.current = 0;
     setConnected(false);
     sessionStorage.removeItem('room');
+    try {
+      localStorage.removeItem('csr_has_session');
+    } catch {}
     setStatus({ visible: false, state: 'connecting', text: 'Connecting' });
     clearPendingAttachment();
     setAuthPassword('');
@@ -588,6 +598,7 @@ function App() {
     setStatus({ visible: true, state: 'connecting', text: 'Connecting…' });
     const sock = io({
       path: '/socket.io',
+      transports: ['websocket', 'polling'],
       withCredentials: true,
       reconnection: true,
       reconnectionAttempts: Infinity,
@@ -956,12 +967,16 @@ function App() {
   openRoomRef.current = openRoom;
 
   const startAuthenticatedApp = useCallback(
-    async user => {
+    async (user, preloadedRooms = null) => {
       setCurrentUser(user);
       currentUserRef.current = user;
+      try {
+        localStorage.setItem('csr_has_session', '1');
+      } catch {}
 
       let joinError = '';
       let targetRoom = sessionStorage.getItem('room') || '';
+      let fetchedRooms = Array.isArray(preloadedRooms) ? preloadedRooms : null;
 
       if (pendingInviteRef.current) {
         const code = pendingInviteRef.current;
@@ -986,23 +1001,26 @@ function App() {
             targetRoom = joined.slug;
             sessionStorage.setItem('room', targetRoom);
           }
+          fetchedRooms = null;
         } catch (err) {
           joinError = err?.message || 'Could not join this room.';
         }
       }
 
-      let fetchedRooms = [];
-      try {
-        const response = await apiFetch('/rooms');
-        if (response.status === 401) {
-          handleUnauthorized();
-          return;
-        }
-        if (response.ok) {
-          fetchedRooms = await response.json();
-          setRooms(fetchedRooms);
-        }
-      } catch {}
+      if (!fetchedRooms) {
+        fetchedRooms = [];
+        try {
+          const response = await apiFetch('/rooms');
+          if (response.status === 401) {
+            handleUnauthorized();
+            return;
+          }
+          if (response.ok) {
+            fetchedRooms = await response.json();
+          }
+        } catch {}
+      }
+      setRooms(fetchedRooms);
 
       connectSocket();
 
@@ -1021,17 +1039,29 @@ function App() {
   );
 
   useEffect(() => {
+    if (document.getElementById('csr-google-fonts')) return;
+    const link = document.createElement('link');
+    link.id = 'csr-google-fonts';
+    link.rel = 'stylesheet';
+    link.href = 'https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap';
+    document.head.appendChild(link);
+  }, []);
+
+  useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const response = await apiFetch('/auth/me');
+        const response = await apiFetch('/auth/me?include=rooms');
         if (!active) return;
         if (response.ok) {
           const data = await response.json();
           if (active) setAuthChecked(true);
-          await startAuthenticatedApp(data.user);
+          await startAuthenticatedApp(data.user, data.rooms);
           return;
         }
+        try {
+          localStorage.removeItem('csr_has_session');
+        } catch {}
       } catch {}
       if (active) {
         setAuthChecked(true);
