@@ -4,40 +4,69 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { io } from 'socket.io-client';
 import FeaturesShowcase from './FeaturesShowcase';
 import Avatar from './components/Avatar';
+import MessageItem from './components/MessageItem';
 import { apiFetch, createUuid } from './lib/api';
 import {
-  AlertCircle,
+  ArrowDown,
   BookOpen,
+  Bookmark,
   Check,
-  CheckCheck,
   ChevronUp,
-  Clock,
   Copy,
+  Download,
+  FileText,
   Hash,
-  ImagePlus,
   Loader2,
   LogOut,
   Menu,
   Moon,
+  Paperclip,
+  Pin,
+  PinOff,
   Plus,
-  RotateCcw,
+  Reply,
+  Search,
   SendHorizontal,
   Sun,
   Trash2,
+  Upload,
   Users,
   X
 } from 'lucide-react';
 
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+const MAX_DOC_BYTES = 10 * 1024 * 1024;
 const MAX_MESSAGE_LENGTH = 2000;
 const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const ALLOWED_DOC_TYPES = new Set([
+  'application/pdf',
+  'text/plain',
+  'text/markdown',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+]);
+const ALLOWED_EXT_FALLBACK = new Set(['.pdf', '.txt', '.md', '.docx', '.pptx', '.xlsx']);
 
-function formatMessageTime(value) {
-  return new Date(value).toLocaleString([], {
+function getDayKey(value) {
+  const d = new Date(value);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+function formatDateSeparator(value) {
+  const date = new Date(value);
+  const now = new Date();
+  const todayKey = getDayKey(now);
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const key = getDayKey(date);
+  if (key === todayKey) return 'Today';
+  if (key === getDayKey(yesterday)) return 'Yesterday';
+  return date.toLocaleDateString([], {
+    weekday: 'short',
     month: 'short',
     day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
+    year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined
   });
 }
 
@@ -115,26 +144,44 @@ function App() {
   const [rooms, setRooms] = useState([]);
   const [room, setRoom] = useState(() => sessionStorage.getItem('room') || '');
   const [messages, setMessages] = useState([]);
+  const [pinnedMessages, setPinnedMessages] = useState([]);
   const [roomLoading, setRoomLoading] = useState(false);
   const [hasMoreHistory, setHasMoreHistory] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [noRoomsNotice, setNoRoomsNotice] = useState('');
   const [members, setMembers] = useState([]);
   const [membersOpen, setMembersOpen] = useState(false);
+  const [pinsOpen, setPinsOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [savedOpen, setSavedOpen] = useState(false);
+  const [savedBookmarks, setSavedBookmarks] = useState([]);
+  const [loadingSaved, setLoadingSaved] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [typingUsers, setTypingUsers] = useState([]);
   const [status, setStatus] = useState({ visible: false, state: 'connecting', text: 'Connecting' });
   const [connected, setConnected] = useState(false);
 
-  // Compose state
+  // Scroll & highlight state
+  const [showJumpLatest, setShowJumpLatest] = useState(false);
+  const [unseenScrolledCount, setUnseenScrolledCount] = useState(0);
+  const [highlightedMsgId, setHighlightedMsgId] = useState(null);
+  const [toast, setToast] = useState(null);
+
+  // Compose & attachment state
   const [messageText, setMessageText] = useState('');
-  const [pendingImage, setPendingImage] = useState(null);
-  const [pendingImageName, setPendingImageName] = useState('');
+  const [replyTarget, setReplyTarget] = useState(null);
+  const [pendingAttachment, setPendingAttachment] = useState(null);
+  const [dragActive, setDragActive] = useState(false);
   const [sending, setSending] = useState(false);
   const [composeError, setComposeError] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [mentionMatch, setMentionMatch] = useState(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
 
-  // Auth modal state
+  // Modals state
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState('login');
   const [authName, setAuthName] = useState('');
@@ -146,28 +193,29 @@ function App() {
     () => Boolean(new URLSearchParams(location.search).get('join'))
   );
 
-  // Create room modal state
   const [createOpen, setCreateOpen] = useState(false);
   const [newRoomName, setNewRoomName] = useState('');
   const [roomError, setRoomError] = useState('');
   const [creatingRoom, setCreatingRoom] = useState(false);
 
-  // Delete / leave room modal state
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteError, setDeleteError] = useState('');
   const [deletingRoom, setDeletingRoom] = useState(false);
 
-  // Image lightbox state
   const [viewerImage, setViewerImage] = useState(null);
+  const [viewerPdf, setViewerPdf] = useState(null);
 
   // Refs
   const pendingInviteRef = useRef(new URLSearchParams(location.search).get('join') || '');
   const socketRef = useRef(null);
   const copyTimerRef = useRef(null);
+  const toastTimerRef = useRef(null);
+  const highlightTimerRef = useRef(null);
   const typingStopTimerRef = useRef(null);
   const lastTypingEmitRef = useRef(0);
   const lastMessageIdRef = useRef(0);
   const scrollPreserveRef = useRef(null);
+  const dragCounterRef = useRef(0);
   const roomsRef = useRef(rooms);
   const roomRef = useRef(room);
   const currentUserRef = useRef(currentUser);
@@ -180,6 +228,7 @@ function App() {
   const fileInputRef = useRef(null);
   const messageInputRef = useRef(null);
   const membersWrapRef = useRef(null);
+  const pinsWrapRef = useRef(null);
   const authDialogRef = useRef(null);
   const authNameRef = useRef(null);
   const authEmailRef = useRef(null);
@@ -187,25 +236,47 @@ function App() {
   const createRoomInputRef = useRef(null);
   const deleteDialogRef = useRef(null);
   const viewerDialogRef = useRef(null);
+  const pdfDialogRef = useRef(null);
+  const savedDialogRef = useRef(null);
 
   const activeRoom = rooms.find(item => item.slug === room) || null;
+  const canModerate = activeRoom?.isOwner || activeRoom?.role === 'moderator';
   const onlineCount = useMemo(() => members.filter(m => m.online).length, [members]);
+
+  const mentionCandidates = useMemo(() => {
+    if (!mentionMatch) return [];
+    const q = mentionMatch.query.toLowerCase();
+    return members
+      .filter(m => m.id !== currentUser?.id && m.name.toLowerCase().includes(q))
+      .slice(0, 6);
+  }, [currentUser?.id, members, mentionMatch]);
+
+  const showToast = useCallback(text => {
+    setToast(text);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 2600);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('csr_theme', theme);
   }, [theme]);
 
-  // Close members popover on outside click or Escape
   useEffect(() => {
-    if (!membersOpen) return undefined;
+    if (!membersOpen && !pinsOpen) return undefined;
     const onPointerDown = event => {
-      if (membersWrapRef.current && !membersWrapRef.current.contains(event.target)) {
+      if (membersOpen && membersWrapRef.current && !membersWrapRef.current.contains(event.target)) {
         setMembersOpen(false);
+      }
+      if (pinsOpen && pinsWrapRef.current && !pinsWrapRef.current.contains(event.target)) {
+        setPinsOpen(false);
       }
     };
     const onKeyDown = event => {
-      if (event.key === 'Escape') setMembersOpen(false);
+      if (event.key === 'Escape') {
+        setMembersOpen(false);
+        setPinsOpen(false);
+      }
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -213,9 +284,8 @@ function App() {
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [membersOpen]);
+  }, [membersOpen, pinsOpen]);
 
-  // Close mobile sidebar on Escape
   useEffect(() => {
     if (!sidebarOpen) return undefined;
     const onKeyDown = event => {
@@ -225,7 +295,6 @@ function App() {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [sidebarOpen]);
 
-  // Auto-resize composer textarea cleanly
   const resizeComposer = useCallback(() => {
     const el = messageInputRef.current;
     if (!el) return;
@@ -237,16 +306,50 @@ function App() {
     resizeComposer();
   }, [messageText, resizeComposer]);
 
-  const clearPendingImage = useCallback(() => {
-    setPendingImage(null);
-    setPendingImageName('');
+  // Debounced in-room search
+  useEffect(() => {
+    if (!searchOpen || !room) {
+      setSearchResults([]);
+      setSearching(false);
+      return undefined;
+    }
+    const q = searchQuery.trim();
+    if (!q) {
+      setSearchResults([]);
+      setSearching(false);
+      return undefined;
+    }
+    setSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiFetch(
+          `/messages/search?room=${encodeURIComponent(room)}&q=${encodeURIComponent(q)}`
+        );
+        if (res.ok && roomRef.current === room) {
+          const data = await res.json();
+          setSearchResults(Array.isArray(data.results) ? data.results : []);
+        }
+      } finally {
+        setSearching(false);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [room, searchOpen, searchQuery]);
+
+  const clearPendingAttachment = useCallback(() => {
+    setPendingAttachment(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   }, []);
 
-  const scrollToBottom = useCallback(() => {
+  const scrollToBottom = useCallback((smooth = false) => {
     requestAnimationFrame(() => {
       if (feedRef.current) {
-        feedRef.current.scrollTop = feedRef.current.scrollHeight;
+        feedRef.current.scrollTo({
+          top: feedRef.current.scrollHeight,
+          behavior: smooth ? 'smooth' : 'auto'
+        });
+        setShowJumpLatest(false);
+        setUnseenScrolledCount(0);
       }
     });
   }, []);
@@ -280,38 +383,45 @@ function App() {
     setRooms([]);
     setRoom('');
     setMessages([]);
+    setPinnedMessages([]);
     setRoomLoading(false);
     setHasMoreHistory(false);
     setMembers([]);
     setMembersOpen(false);
+    setPinsOpen(false);
+    setSearchOpen(false);
+    setSavedOpen(false);
     setSidebarOpen(false);
     setTypingUsers([]);
     setNoRoomsNotice('');
+    setReplyTarget(null);
     lastMessageIdRef.current = 0;
     setConnected(false);
     sessionStorage.removeItem('room');
     setStatus({ visible: false, state: 'connecting', text: 'Connecting' });
-    clearPendingImage();
+    clearPendingAttachment();
     setAuthPassword('');
     setAuthError('');
     setAuthChecked(true);
     setAuthOpen(true);
-  }, [clearPendingImage, disconnectSocket]);
+  }, [clearPendingAttachment, disconnectSocket]);
 
   const showNoRoomsState = useCallback(
     (noticeText = 'You have no study rooms yet.') => {
       setRoom('');
       setMessages([]);
+      setPinnedMessages([]);
       setRoomLoading(false);
       setHasMoreHistory(false);
       setMembers([]);
       setTypingUsers([]);
+      setReplyTarget(null);
       lastMessageIdRef.current = 0;
       sessionStorage.removeItem('room');
-      clearPendingImage();
+      clearPendingAttachment();
       setNoRoomsNotice(noticeText);
     },
-    [clearPendingImage]
+    [clearPendingAttachment]
   );
 
   const markRoomAsRead = useCallback((targetRoom, messageId) => {
@@ -349,7 +459,7 @@ function App() {
           setHasMoreHistory(Boolean(res.hasMore));
           const maxId = incoming.reduce((max, m) => (m.id && m.id > max ? m.id : max), 0);
           lastMessageIdRef.current = maxId;
-          if (incoming.length) scrollToBottom();
+          if (incoming.length) scrollToBottom(false);
           if (maxId > 0) markRoomAsRead(targetRoom, maxId);
         } else if (incoming.length) {
           setMessages(prev => {
@@ -360,11 +470,10 @@ function App() {
           });
           const newest = incoming[incoming.length - 1];
           if (newest?.id) markRoomAsRead(targetRoom, newest.id);
-          scrollToBottom();
+          scrollToBottom(false);
         }
-        if (Array.isArray(res.members)) {
-          setMembers(res.members);
-        }
+        if (Array.isArray(res.members)) setMembers(res.members);
+        if (Array.isArray(res.pinnedMessages)) setPinnedMessages(res.pinnedMessages);
       });
     },
     [markRoomAsRead, scrollToBottom]
@@ -411,7 +520,7 @@ function App() {
       if (!msg?.room) return;
       if (msg.room === roomRef.current) {
         const feed = feedRef.current;
-        const nearBottom = !feed || feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
+        const nearBottom = !feed || feed.scrollHeight - feed.scrollTop - feed.clientHeight < 160;
         setMessages(prev => mergeMessages(prev, [{ ...msg, deliveryState: 'sent' }]));
         if (msg.id) {
           lastMessageIdRef.current = Math.max(lastMessageIdRef.current, msg.id);
@@ -419,11 +528,75 @@ function App() {
             markRoomAsRead(msg.room, msg.id);
           }
         }
-        if (nearBottom) scrollToBottom();
+        if (nearBottom) {
+          scrollToBottom(true);
+        } else if (msg.userId !== currentUserRef.current?.id) {
+          setUnseenScrolledCount(c => c + 1);
+        }
       } else if (msg.userId !== currentUserRef.current?.id) {
         setRooms(prev =>
           prev.map(r => (r.slug === msg.room ? { ...r, unreadCount: (r.unreadCount || 0) + 1 } : r))
         );
+      }
+    });
+
+    sock.on('message:updated', updated => {
+      if (!updated?.id || updated.room !== roomRef.current) return;
+      setMessages(prev =>
+        prev.map(m => (m.id === updated.id ? { ...updated, bookmarked: m.bookmarked, deliveryState: 'sent' } : m))
+      );
+      setPinnedMessages(prev =>
+        prev.map(m => (m.id === updated.id ? { ...updated, bookmarked: m.bookmarked } : m))
+      );
+    });
+
+    sock.on('message:deleted', payload => {
+      if (!payload?.id || payload.room !== roomRef.current) return;
+      setMessages(prev =>
+        prev.map(m =>
+          m.id === payload.id
+            ? {
+                ...m,
+                deletedAt: payload.deletedAt,
+                body: '',
+                image: null,
+                attachment: null,
+                pinnedAt: null,
+                reactions: []
+              }
+            : m
+        )
+      );
+      setPinnedMessages(prev => prev.filter(m => m.id !== payload.id));
+    });
+
+    sock.on('message:reactions', payload => {
+      if (!payload?.id || payload.room !== roomRef.current) return;
+      setMessages(prev =>
+        prev.map(m => (m.id === payload.id ? { ...m, reactions: payload.reactions || [] } : m))
+      );
+    });
+
+    sock.on('message:pinned', payload => {
+      if (!payload?.id || payload.room !== roomRef.current) return;
+      setMessages(prev =>
+        prev.map(m =>
+          m.id === payload.id ? { ...m, pinnedAt: payload.pinnedAt, pinnedBy: payload.pinnedBy } : m
+        )
+      );
+      apiFetch(`/messages/pinned?room=${encodeURIComponent(payload.room)}`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (data?.pinned && roomRef.current === payload.room) {
+            setPinnedMessages(data.pinned);
+          }
+        })
+        .catch(() => {});
+    });
+
+    sock.on('notification:mention', payload => {
+      if (payload?.fromName) {
+        showToast(`${payload.fromName} mentioned you in #${payload.room}`);
       }
     });
 
@@ -460,7 +633,7 @@ function App() {
     });
 
     return sock;
-  }, [handleUnauthorized, markRoomAsRead, scrollToBottom, showNoRoomsState, syncActiveRoom]);
+  }, [handleUnauthorized, markRoomAsRead, scrollToBottom, showNoRoomsState, showToast, syncActiveRoom]);
 
   const openRoom = useCallback(
     (nextSlug, explicitRooms) => {
@@ -491,21 +664,30 @@ function App() {
       setCopiedLink(false);
       setMembers([]);
       setMembersOpen(false);
+      setPinsOpen(false);
+      setSearchOpen(false);
+      setSearchQuery('');
+      setSearchResults([]);
       setSidebarOpen(false);
       setTypingUsers([]);
       setMessages([]);
+      setPinnedMessages([]);
       setRoomLoading(true);
       setHasMoreHistory(false);
+      setShowJumpLatest(false);
+      setUnseenScrolledCount(0);
+      setReplyTarget(null);
       setMessageText('');
+      setMentionMatch(null);
       setComposeError('');
-      clearPendingImage();
+      clearPendingAttachment();
 
       const sock = connectSocket();
       if (sock.connected) {
         syncActiveRoom(nextSlug, 0);
       }
     },
-    [clearPendingImage, connectSocket, showNoRoomsState, syncActiveRoom]
+    [clearPendingAttachment, connectSocket, showNoRoomsState, syncActiveRoom]
   );
 
   const openRoomRef = useRef(openRoom);
@@ -645,6 +827,26 @@ function App() {
     }
   }, [viewerImage]);
 
+  useEffect(() => {
+    const dialog = pdfDialogRef.current;
+    if (!dialog) return;
+    if (viewerPdf && !dialog.open) {
+      dialog.showModal();
+    } else if (!viewerPdf && dialog.open) {
+      dialog.close();
+    }
+  }, [viewerPdf]);
+
+  useEffect(() => {
+    const dialog = savedDialogRef.current;
+    if (!dialog) return;
+    if (savedOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!savedOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [savedOpen]);
+
   const loadOlderMessages = useCallback(async () => {
     if (!room || loadingOlder || !hasMoreHistory) return;
     const oldestSaved = messages.find(m => m.id);
@@ -674,36 +876,101 @@ function App() {
 
   const handleFeedScroll = useCallback(() => {
     const el = feedRef.current;
-    if (!el || loadingOlder || !hasMoreHistory) return;
-    if (el.scrollTop < 80) {
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const farFromBottom = distFromBottom > 160;
+    setShowJumpLatest(farFromBottom);
+    if (!farFromBottom) setUnseenScrolledCount(0);
+
+    if (el.scrollTop < 80 && !loadingOlder && hasMoreHistory) {
       loadOlderMessages();
     }
   }, [hasMoreHistory, loadOlderMessages, loadingOlder]);
 
-  const selectImageFile = file => {
-    if (!file) return;
-    setComposeError('');
-    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
-      setComposeError('Please choose a PNG, JPEG, GIF, or WebP image.');
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      return;
-    }
-    if (file.size > MAX_IMAGE_BYTES) {
-      setComposeError('Image must be 3 MB or smaller.');
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setPendingImage(reader.result);
-      setPendingImageName(file.name || 'Pasted image');
-      messageInputRef.current?.focus();
-    };
-    reader.onerror = () => {
-      setComposeError('Could not read that image.');
-      clearPendingImage();
-    };
-    reader.readAsDataURL(file);
+  const jumpToMessage = useCallback(
+    targetId => {
+      if (!targetId) return;
+      const el = document.getElementById(`msg-${targetId}`);
+      if (!el) {
+        showToast('Message is in earlier history — click "Load earlier messages" first.');
+        return;
+      }
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setHighlightedMsgId(targetId);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = setTimeout(() => setHighlightedMsgId(null), 2000);
+    },
+    [showToast]
+  );
+
+  const selectAttachmentFile = useCallback(
+    file => {
+      if (!file) return;
+      setComposeError('');
+      const isImage = ALLOWED_IMAGE_TYPES.has(file.type);
+      const lowerName = (file.name || '').toLowerCase();
+      const extMatch = [...ALLOWED_EXT_FALLBACK].some(ext => lowerName.endsWith(ext));
+      const isDoc = ALLOWED_DOC_TYPES.has(file.type) || extMatch;
+
+      if (!isImage && !isDoc) {
+        setComposeError('Allowed files: PNG, JPEG, GIF, WebP, PDF, TXT, MD, DOCX, PPTX, XLSX.');
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        return;
+      }
+
+      const maxBytes = isImage ? MAX_IMAGE_BYTES : MAX_DOC_BYTES;
+      if (file.size > maxBytes) {
+        setComposeError(
+          isImage ? 'Image must be 3 MB or smaller.' : 'Document must be 10 MB or smaller.'
+        );
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        setPendingAttachment({
+          dataUrl: reader.result,
+          name: file.name || (isImage ? 'Pasted image' : 'Document'),
+          mime: file.type,
+          size: file.size,
+          isImage
+        });
+        messageInputRef.current?.focus();
+      };
+      reader.onerror = () => {
+        setComposeError('Could not read that file.');
+        clearPendingAttachment();
+      };
+      reader.readAsDataURL(file);
+    },
+    [clearPendingAttachment]
+  );
+
+  const handleDragEnter = event => {
+    if (!event.dataTransfer?.types?.includes('Files')) return;
+    event.preventDefault();
+    dragCounterRef.current += 1;
+    setDragActive(true);
+  };
+
+  const handleDragOver = event => {
+    if (!event.dataTransfer?.types?.includes('Files')) return;
+    event.preventDefault();
+  };
+
+  const handleDragLeave = event => {
+    if (!event.dataTransfer?.types?.includes('Files')) return;
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+    if (dragCounterRef.current === 0) setDragActive(false);
+  };
+
+  const handleDrop = event => {
+    event.preventDefault();
+    dragCounterRef.current = 0;
+    setDragActive(false);
+    const file = event.dataTransfer?.files?.[0];
+    if (file) selectAttachmentFile(file);
   };
 
   const handleAuthSubmit = async event => {
@@ -826,13 +1093,13 @@ function App() {
   };
 
   const sendMessagePayload = useCallback(
-    async ({ targetRoom, body, image, clientMsgId }) => {
+    async ({ targetRoom, body, attachment, attachmentName, clientMsgId, replyToId }) => {
       const sock = socketRef.current;
       if (sock && sock.connected) {
         return new Promise(resolve => {
-          sock.timeout(10000).emit(
+          sock.timeout(15000).emit(
             'message:send',
-            { room: targetRoom, body, image, clientMsgId },
+            { room: targetRoom, body, attachment, attachmentName, clientMsgId, replyToId },
             (err, res) => {
               if (err) {
                 resolve({ ok: false, error: 'Delivery timed out — click retry to resend.' });
@@ -847,7 +1114,7 @@ function App() {
       const response = await apiFetch('/messages?room=' + encodeURIComponent(targetRoom), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body, image, clientMsgId })
+        body: JSON.stringify({ body, attachment, attachmentName, clientMsgId, replyToId })
       });
       if (response.status === 401) {
         handleUnauthorized();
@@ -861,9 +1128,40 @@ function App() {
     [handleUnauthorized]
   );
 
+  const updateMentionDetector = (value, cursorPos) => {
+    const beforeCursor = value.slice(0, cursorPos);
+    const match = beforeCursor.match(/(?:^|\s)@([A-Za-z0-9_.-]{0,32})$/);
+    if (match) {
+      const atPos = beforeCursor.lastIndexOf('@');
+      setMentionMatch({ start: atPos, end: cursorPos, query: match[1] });
+      setMentionIndex(0);
+    } else {
+      setMentionMatch(null);
+    }
+  };
+
+  const applyMention = member => {
+    if (!mentionMatch || !member) return;
+    const before = messageText.slice(0, mentionMatch.start);
+    const after = messageText.slice(mentionMatch.end);
+    const nextText = `${before}@${member.name} ${after}`;
+    setMessageText(nextText);
+    setMentionMatch(null);
+    requestAnimationFrame(() => {
+      const el = messageInputRef.current;
+      if (el) {
+        const pos = before.length + member.name.length + 2;
+        el.focus();
+        el.setSelectionRange(pos, pos);
+      }
+    });
+  };
+
   const handleMessageInputChange = e => {
     const val = e.target.value;
     setMessageText(val);
+    updateMentionDetector(val, e.target.selectionStart ?? val.length);
+
     const sock = socketRef.current;
     if (!sock || !sock.connected || !room) return;
 
@@ -890,29 +1188,41 @@ function App() {
 
   const submitMessage = async () => {
     const body = messageText.trim();
-    if ((!body && !pendingImage) || sending || !room) return;
+    if ((!body && !pendingAttachment) || sending || !room) return;
 
     const clientMsgId = createUuid();
+    const targetRoom = room;
+    const attToSend = pendingAttachment;
+    const replyToId = replyTarget?.id || null;
+
     const optimistic = {
       id: null,
       clientMsgId,
-      room,
+      room: targetRoom,
       userId: currentUser.id,
       author: currentUser.name,
       avatarUrl: currentUser.avatarUrl,
       body,
-      image: pendingImage,
+      image: attToSend?.isImage ? attToSend.dataUrl : null,
+      attachment: attToSend
+        ? { url: attToSend.dataUrl, name: attToSend.name, mime: attToSend.mime, size: attToSend.size }
+        : null,
+      replyToId,
+      replyTo: replyTarget
+        ? { id: replyTarget.id, author: replyTarget.author, body: replyTarget.body, attachment: replyTarget.attachment }
+        : null,
+      reactions: [],
+      bookmarked: false,
       time: Date.now(),
       deliveryState: 'sending'
     };
 
-    const targetRoom = room;
-    const imageToSend = pendingImage;
-
     setSending(true);
     setComposeError('');
     setMessageText('');
-    clearPendingImage();
+    setReplyTarget(null);
+    setMentionMatch(null);
+    clearPendingAttachment();
     if (typingStopTimerRef.current) {
       clearTimeout(typingStopTimerRef.current);
       typingStopTimerRef.current = null;
@@ -920,13 +1230,15 @@ function App() {
     socketRef.current?.emit('typing:stop', { room: targetRoom });
 
     setMessages(prev => [...prev, optimistic]);
-    scrollToBottom();
+    scrollToBottom(true);
 
     const result = await sendMessagePayload({
       targetRoom,
       body,
-      image: imageToSend,
-      clientMsgId
+      attachment: attToSend?.dataUrl || null,
+      attachmentName: attToSend?.name || '',
+      clientMsgId,
+      replyToId
     });
 
     setSending(false);
@@ -954,6 +1266,29 @@ function App() {
   };
 
   const handleComposerKeyDown = event => {
+    if (mentionCandidates.length > 0) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setMentionIndex(i => (i + 1) % mentionCandidates.length);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setMentionIndex(i => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
+        return;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault();
+        applyMention(mentionCandidates[mentionIndex] || mentionCandidates[0]);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMentionMatch(null);
+        return;
+      }
+    }
+
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       submitMessage();
@@ -970,8 +1305,10 @@ function App() {
     const result = await sendMessagePayload({
       targetRoom: failedMsg.room,
       body: failedMsg.body,
-      image: failedMsg.image,
-      clientMsgId: failedMsg.clientMsgId
+      attachment: failedMsg.attachment?.url || failedMsg.image || null,
+      attachmentName: failedMsg.attachment?.name || '',
+      clientMsgId: failedMsg.clientMsgId,
+      replyToId: failedMsg.replyToId || null
     });
     if (result?.ok && result.message) {
       setMessages(prev => mergeMessages(prev, [{ ...result.message, deliveryState: 'sent' }]));
@@ -987,6 +1324,116 @@ function App() {
             : m
         )
       );
+    }
+  };
+
+  const handleEditMessage = async (messageId, nextBody) => {
+    const res = await apiFetch(
+      `/messages?room=${encodeURIComponent(room)}&id=${encodeURIComponent(messageId)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body: nextBody })
+      }
+    );
+    if (!res.ok) {
+      showToast((await res.text()) || 'Could not edit message.');
+      return false;
+    }
+    const updated = await res.json();
+    setMessages(prev =>
+      prev.map(m => (m.id === updated.id ? { ...updated, bookmarked: m.bookmarked, deliveryState: 'sent' } : m))
+    );
+    return true;
+  };
+
+  const handleDeleteMessage = async messageId => {
+    const res = await apiFetch(
+      `/messages?room=${encodeURIComponent(room)}&id=${encodeURIComponent(messageId)}`,
+      { method: 'DELETE' }
+    );
+    if (!res.ok) {
+      showToast((await res.text()) || 'Could not delete message.');
+      return;
+    }
+    showToast('Message deleted');
+  };
+
+  const handleReactMessage = async (messageId, emoji) => {
+    const sock = socketRef.current;
+    if (sock?.connected) {
+      sock.emit('message:react', { room, messageId, emoji }, res => {
+        if (!res?.ok) showToast(res?.error || 'Could not react.');
+      });
+      return;
+    }
+    const res = await apiFetch(
+      `/messages/react?room=${encodeURIComponent(room)}&id=${encodeURIComponent(messageId)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ emoji })
+      }
+    );
+    if (!res.ok) showToast((await res.text()) || 'Could not react.');
+  };
+
+  const handlePinMessage = async messageId => {
+    const res = await apiFetch(
+      `/messages/pin?room=${encodeURIComponent(room)}&id=${encodeURIComponent(messageId)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      }
+    );
+    if (!res.ok) {
+      showToast((await res.text()) || 'Could not update pin.');
+      return;
+    }
+    const data = await res.json();
+    showToast(data.pinnedAt ? 'Message pinned' : 'Message unpinned');
+  };
+
+  const handleBookmarkMessage = async messageId => {
+    const res = await apiFetch(
+      `/messages/bookmark?room=${encodeURIComponent(room)}&id=${encodeURIComponent(messageId)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      }
+    );
+    if (!res.ok) {
+      showToast((await res.text()) || 'Could not update bookmark.');
+      return;
+    }
+    const data = await res.json();
+    setMessages(prev => prev.map(m => (m.id === messageId ? { ...m, bookmarked: data.bookmarked } : m)));
+    showToast(data.bookmarked ? 'Message bookmarked' : 'Bookmark removed');
+  };
+
+  const handleCopyMessage = async text => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Copied to clipboard');
+    } catch {
+      showToast('Could not copy message');
+    }
+  };
+
+  const openSavedBookmarks = async () => {
+    setSidebarOpen(false);
+    setSavedOpen(true);
+    setLoadingSaved(true);
+    try {
+      const res = await apiFetch('/bookmarks');
+      if (res.ok) {
+        const data = await res.json();
+        setSavedBookmarks(Array.isArray(data.bookmarks) ? data.bookmarks : []);
+      }
+    } finally {
+      setLoadingSaved(false);
     }
   };
 
@@ -1171,18 +1618,44 @@ function App() {
                   })}
                 </AnimatePresence>
               </nav>
-              <motion.button
-                id="new-room"
-                type="button"
-                whileTap={{ scale: 0.98 }}
-                onClick={openNewRoomModal}
-              >
-                <Plus className="icon" aria-hidden="true" />
-                <span>New room</span>
-              </motion.button>
+              <div className="sidebar-footer">
+                <button
+                  type="button"
+                  id="saved-messages-btn"
+                  className="sidebar-util-btn"
+                  onClick={openSavedBookmarks}
+                >
+                  <Bookmark className="icon" aria-hidden="true" />
+                  <span>Saved messages</span>
+                </button>
+                <motion.button
+                  id="new-room"
+                  type="button"
+                  whileTap={{ scale: 0.98 }}
+                  onClick={openNewRoomModal}
+                >
+                  <Plus className="icon" aria-hidden="true" />
+                  <span>New room</span>
+                </motion.button>
+              </div>
             </aside>
 
-            <section id="room-section">
+            <section
+              id="room-section"
+              onDragEnter={handleDragEnter}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+            >
+              {dragActive && activeRoom && (
+                <div className="drop-overlay">
+                  <div className="drop-overlay-card">
+                    <Upload className="drop-icon" aria-hidden="true" />
+                    <p>Drop image, PDF, or document to share</p>
+                  </div>
+                </div>
+              )}
+
               <div className="top">
                 <div className="top-title-group">
                   <h1 id="title">
@@ -1199,7 +1672,83 @@ function App() {
                     </span>
                   )}
                 </div>
+
                 <div className="top-meta">
+                  {activeRoom && (
+                    <button
+                      type="button"
+                      id="search-toggle-btn"
+                      className={`secondary btn-icon header-pill-btn ${searchOpen ? 'is-active' : ''}`}
+                      aria-label="Search messages in room"
+                      onClick={() => {
+                        setSearchOpen(v => !v);
+                        setSearchQuery('');
+                      }}
+                    >
+                      <Search className="icon" aria-hidden="true" />
+                      <span className="hide-sm">Search</span>
+                    </button>
+                  )}
+
+                  {activeRoom && (
+                    <div className="members-dropdown-wrap" ref={pinsWrapRef}>
+                      <button
+                        type="button"
+                        id="pins-btn"
+                        className="secondary btn-icon header-pill-btn"
+                        aria-expanded={String(pinsOpen)}
+                        onClick={() => {
+                          setMembersOpen(false);
+                          setPinsOpen(v => !v);
+                        }}
+                      >
+                        <Pin className="icon" aria-hidden="true" />
+                        <span>{pinnedMessages.length}</span>
+                      </button>
+                      {pinsOpen && (
+                        <div className="members-popover pins-popover" role="region" aria-label="Pinned messages">
+                          <div className="members-popover-head">
+                            <span>Pinned messages</span>
+                            <span className="members-count">{pinnedMessages.length}</span>
+                          </div>
+                          {pinnedMessages.length === 0 ? (
+                            <p className="popover-empty">No pinned messages yet.</p>
+                          ) : (
+                            <ul className="pins-list">
+                              {pinnedMessages.map(pm => (
+                                <li key={pm.id} className="pin-row">
+                                  <button
+                                    type="button"
+                                    className="pin-jump-btn"
+                                    onClick={() => {
+                                      setPinsOpen(false);
+                                      jumpToMessage(pm.id);
+                                    }}
+                                  >
+                                    <span className="pin-author">{pm.author}</span>
+                                    <span className="pin-snippet">
+                                      {pm.body || pm.attachment?.name || 'Attachment'}
+                                    </span>
+                                  </button>
+                                  {canModerate && (
+                                    <button
+                                      type="button"
+                                      className="msg-action-btn"
+                                      title="Unpin"
+                                      onClick={() => handlePinMessage(pm.id)}
+                                    >
+                                      <PinOff className="icon-xs" aria-hidden="true" />
+                                    </button>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {activeRoom?.inviteCode && (
                     <motion.button
                       id="copy-link"
@@ -1209,9 +1758,10 @@ function App() {
                       onClick={handleCopyLink}
                     >
                       {copiedLink ? <Check className="icon" aria-hidden="true" /> : <Copy className="icon" aria-hidden="true" />}
-                      <span>{copiedLink ? 'Copied!' : 'Invite link'}</span>
+                      <span className="hide-sm">{copiedLink ? 'Copied!' : 'Invite'}</span>
                     </motion.button>
                   )}
+
                   {activeRoom && (
                     <div className="members-dropdown-wrap" ref={membersWrapRef}>
                       <button
@@ -1219,11 +1769,14 @@ function App() {
                         id="joinees"
                         className="secondary"
                         aria-expanded={String(membersOpen)}
-                        onClick={() => setMembersOpen(v => !v)}
+                        onClick={() => {
+                          setPinsOpen(false);
+                          setMembersOpen(v => !v);
+                        }}
                       >
                         <Users className="icon" aria-hidden="true" />
                         <span>
-                          {onlineCount} online · {members.length || activeRoom.memberCount || 1}
+                          {onlineCount}/{members.length || activeRoom.memberCount || 1}
                         </span>
                       </button>
                       {membersOpen && (
@@ -1247,6 +1800,7 @@ function App() {
                       )}
                     </div>
                   )}
+
                   {activeRoom && (
                     <motion.button
                       id="delete-room"
@@ -1262,127 +1816,176 @@ function App() {
                 </div>
               </div>
 
-              <div id="feed" ref={feedRef} role="log" aria-label="Messages" onScroll={handleFeedScroll}>
-                {hasMoreHistory && (
-                  <div className="load-older-wrap">
+              {searchOpen && activeRoom && (
+                <div className="room-search-bar">
+                  <div className="room-search-input-wrap">
+                    <Search className="icon" aria-hidden="true" />
+                    <input
+                      type="search"
+                      id="room-search-input"
+                      placeholder={`Search messages or files in #${activeRoom.name}…`}
+                      value={searchQuery}
+                      onChange={e => setSearchQuery(e.target.value)}
+                      autoFocus
+                    />
                     <button
                       type="button"
-                      className="secondary btn-icon load-older-btn"
-                      disabled={loadingOlder}
-                      onClick={loadOlderMessages}
+                      className="msg-action-btn"
+                      aria-label="Close search"
+                      onClick={() => {
+                        setSearchOpen(false);
+                        setSearchQuery('');
+                      }}
                     >
-                      {loadingOlder ? (
-                        <Loader2 className="icon spin" aria-hidden="true" />
-                      ) : (
-                        <ChevronUp className="icon" aria-hidden="true" />
-                      )}
-                      <span>{loadingOlder ? 'Loading earlier messages…' : 'Load earlier messages'}</span>
+                      <X className="icon" aria-hidden="true" />
                     </button>
                   </div>
-                )}
+                  {searchQuery.trim() && (
+                    <div className="search-results-panel">
+                      {searching ? (
+                        <p className="popover-empty">Searching…</p>
+                      ) : searchResults.length === 0 ? (
+                        <p className="popover-empty">No matching messages found.</p>
+                      ) : (
+                        <ul className="search-results-list">
+                          {searchResults.map(resMsg => (
+                            <li key={resMsg.id}>
+                              <button
+                                type="button"
+                                className="search-result-btn"
+                                onClick={() => {
+                                  setSearchOpen(false);
+                                  jumpToMessage(resMsg.id);
+                                }}
+                              >
+                                <span className="search-res-meta">
+                                  <strong>{resMsg.author}</strong>
+                                  <span>{formatDateSeparator(resMsg.time)}</span>
+                                </span>
+                                <span className="search-res-body">
+                                  {resMsg.body || resMsg.attachment?.name || 'Attachment'}
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
-                {currentUser && !rooms.length ? (
-                  <motion.div
-                    id="empty-rooms"
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                  >
-                    <p className="empty-heading">{noRoomsNotice || 'You have no study rooms yet.'}</p>
-                    <p className="empty-sub">
-                      Create a private room and share its link with classmates, or open a room link shared with you.
-                    </p>
-                    <motion.button
-                      type="button"
-                      className="btn-icon"
-                      whileTap={{ scale: 0.97 }}
-                      onClick={openNewRoomModal}
+              <div className="feed-stage">
+                <div id="feed" ref={feedRef} role="log" aria-label="Messages" onScroll={handleFeedScroll}>
+                  {hasMoreHistory && (
+                    <div className="load-older-wrap">
+                      <button
+                        type="button"
+                        className="secondary btn-icon load-older-btn"
+                        disabled={loadingOlder}
+                        onClick={loadOlderMessages}
+                      >
+                        {loadingOlder ? (
+                          <Loader2 className="icon spin" aria-hidden="true" />
+                        ) : (
+                          <ChevronUp className="icon" aria-hidden="true" />
+                        )}
+                        <span>{loadingOlder ? 'Loading earlier messages…' : 'Load earlier messages'}</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {currentUser && !rooms.length ? (
+                    <motion.div
+                      id="empty-rooms"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                     >
-                      <Plus className="icon" aria-hidden="true" />
-                      <span>Create your first room</span>
-                    </motion.button>
-                  </motion.div>
-                ) : activeRoom && roomLoading && messages.length === 0 ? (
-                  <FeedSkeleton />
-                ) : activeRoom && messages.length === 0 ? (
-                  <motion.div
-                    id="empty"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ duration: 0.2 }}
-                  >
-                    <p className="empty-title">Welcome to #{activeRoom.name}</p>
-                    <p className="empty-hint">Send a message or paste an image to start studying together.</p>
-                  </motion.div>
-                ) : (
-                  <AnimatePresence initial={false}>
-                    {messages.map(msg => {
-                      const formattedTime = formatMessageTime(msg.time);
-                      const altText = msg.body
-                        ? `Image from ${msg.author}: ${msg.body}`
-                        : `Image shared by ${msg.author}`;
-                      const isOwn = msg.userId === currentUser.id;
-                      return (
-                        <motion.article
-                          key={msg.id || msg.clientMsgId || `${msg.author}-${msg.time}`}
-                          className={`msg-item ${msg.deliveryState === 'sending' ? 'is-pending' : ''}`}
-                          initial={{ opacity: 0, y: 6 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                        >
-                          <div className="msg-row">
-                            <Avatar name={msg.author} avatarUrl={msg.avatarUrl} size="lg" />
-                            <div className="msg-content">
-                              <div className="meta">
-                                <span className="author">{msg.author}</span>
-                                <time>{formattedTime}</time>
-                                {isOwn && msg.deliveryState === 'sending' && (
-                                  <span className="delivery-badge" title="Sending…">
-                                    <Clock className="delivery-icon" aria-hidden="true" />
-                                  </span>
-                                )}
-                                {isOwn && msg.deliveryState === 'sent' && (
-                                  <span className="delivery-badge is-sent" title="Delivered">
-                                    <CheckCheck className="delivery-icon" aria-hidden="true" />
-                                  </span>
-                                )}
-                                {isOwn && msg.deliveryState === 'failed' && (
-                                  <button
-                                    type="button"
-                                    className="retry-msg-btn"
-                                    onClick={() => retryFailedMessage(msg)}
-                                  >
-                                    <AlertCircle className="delivery-icon" aria-hidden="true" />
-                                    <RotateCcw className="delivery-icon" aria-hidden="true" />
-                                    <span>Retry</span>
-                                  </button>
-                                )}
+                      <p className="empty-heading">{noRoomsNotice || 'You have no study rooms yet.'}</p>
+                      <p className="empty-sub">
+                        Create a private room and share its link with classmates, or open a room link shared with you.
+                      </p>
+                      <motion.button
+                        type="button"
+                        className="btn-icon"
+                        whileTap={{ scale: 0.97 }}
+                        onClick={openNewRoomModal}
+                      >
+                        <Plus className="icon" aria-hidden="true" />
+                        <span>Create your first room</span>
+                      </motion.button>
+                    </motion.div>
+                  ) : activeRoom && roomLoading && messages.length === 0 ? (
+                    <FeedSkeleton />
+                  ) : activeRoom && messages.length === 0 ? (
+                    <motion.div
+                      id="empty"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ duration: 0.2 }}
+                    >
+                      <p className="empty-title">Welcome to #{activeRoom.name}</p>
+                      <p className="empty-hint">
+                        Send a message, format code with ```js, or drop a PDF/image to start studying.
+                      </p>
+                    </motion.div>
+                  ) : (
+                    <AnimatePresence initial={false}>
+                      {messages.map((msg, idx) => {
+                        const prevMsg = idx > 0 ? messages[idx - 1] : null;
+                        const showDateSep = !prevMsg || getDayKey(msg.time) !== getDayKey(prevMsg.time);
+                        return (
+                          <React.Fragment key={msg.id || msg.clientMsgId || `${msg.author}-${msg.time}`}>
+                            {showDateSep && (
+                              <div className="date-separator" role="separator">
+                                <span>{formatDateSeparator(msg.time)}</span>
                               </div>
-                              {msg.body && <p>{msg.body}</p>}
-                              {msg.image && (
-                                <motion.button
-                                  type="button"
-                                  className="attachment"
-                                  aria-label={`View ${altText}`}
-                                  whileHover={{ scale: 1.01 }}
-                                  whileTap={{ scale: 0.99 }}
-                                  onClick={() =>
-                                    setViewerImage({
-                                      src: msg.image,
-                                      alt: altText,
-                                      caption: `${msg.author} • ${formattedTime}`
-                                    })
-                                  }
-                                >
-                                  <img src={msg.image} alt={altText} loading="lazy" onLoad={scrollToBottom} />
-                                </motion.button>
-                              )}
-                            </div>
-                          </div>
-                        </motion.article>
-                      );
-                    })}
-                  </AnimatePresence>
+                            )}
+                            <MessageItem
+                              msg={msg}
+                              currentUser={currentUser}
+                              canModerate={canModerate}
+                              members={members}
+                              highlighted={highlightedMsgId === msg.id}
+                              onReply={target => {
+                                setReplyTarget(target);
+                                messageInputRef.current?.focus();
+                              }}
+                              onEdit={handleEditMessage}
+                              onDelete={handleDeleteMessage}
+                              onReact={handleReactMessage}
+                              onPin={handlePinMessage}
+                              onBookmark={handleBookmarkMessage}
+                              onCopy={handleCopyMessage}
+                              onJumpToMessage={jumpToMessage}
+                              onRetry={retryFailedMessage}
+                              onOpenImage={setViewerImage}
+                              onOpenPdf={setViewerPdf}
+                              onImageLoad={() => {
+                                if (!showJumpLatest) scrollToBottom(false);
+                              }}
+                            />
+                          </React.Fragment>
+                        );
+                      })}
+                    </AnimatePresence>
+                  )}
+                </div>
+
+                {showJumpLatest && activeRoom && (
+                  <button
+                    type="button"
+                    className="jump-latest-btn"
+                    onClick={() => scrollToBottom(true)}
+                  >
+                    <ArrowDown className="icon-xs" aria-hidden="true" />
+                    <span>
+                      {unseenScrolledCount > 0
+                        ? `${unseenScrolledCount} new ${unseenScrolledCount === 1 ? 'message' : 'messages'}`
+                        : 'Latest messages'}
+                    </span>
+                  </button>
                 )}
               </div>
 
@@ -1391,8 +1994,29 @@ function App() {
                   <div className="typing-bar" aria-live="polite">
                     {typingText}
                   </div>
+
+                  {replyTarget && (
+                    <div className="reply-preview-bar">
+                      <Reply className="icon-xs" aria-hidden="true" />
+                      <span className="reply-preview-text">
+                        Replying to <strong>{replyTarget.author}</strong>:{' '}
+                        {replyTarget.body
+                          ? replyTarget.body.slice(0, 80)
+                          : replyTarget.attachment?.name || 'Attachment'}
+                      </span>
+                      <button
+                        type="button"
+                        className="msg-action-btn"
+                        aria-label="Cancel reply"
+                        onClick={() => setReplyTarget(null)}
+                      >
+                        <X className="icon-xs" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+
                   <AnimatePresence>
-                    {pendingImage && (
+                    {pendingAttachment && (
                       <motion.div
                         id="preview"
                         initial={{ opacity: 0, height: 0, marginBottom: 0 }}
@@ -1401,15 +2025,21 @@ function App() {
                         transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                         style={{ overflow: 'hidden' }}
                       >
-                        <img id="preview-img" src={pendingImage} alt="Selected image preview" />
-                        <span id="preview-name">{pendingImageName}</span>
+                        {pendingAttachment.isImage ? (
+                          <img id="preview-img" src={pendingAttachment.dataUrl} alt="Selected image preview" />
+                        ) : (
+                          <span className="preview-doc-badge">
+                            <FileText className="icon" aria-hidden="true" />
+                          </span>
+                        )}
+                        <span id="preview-name">{pendingAttachment.name}</span>
                         <button
                           type="button"
                           id="remove-image"
                           className="secondary btn-icon"
-                          aria-label="Remove image"
+                          aria-label="Remove attachment"
                           onClick={() => {
-                            clearPendingImage();
+                            clearPendingAttachment();
                             messageInputRef.current?.focus();
                           }}
                         >
@@ -1419,57 +2049,80 @@ function App() {
                       </motion.div>
                     )}
                   </AnimatePresence>
-                  <div className="composer-box">
-                    <input
-                      ref={fileInputRef}
-                      id="image-input"
-                      type="file"
-                      accept="image/png,image/jpeg,image/gif,image/webp"
-                      hidden
-                      onChange={e => selectImageFile(e.target.files?.[0])}
-                    />
-                    <motion.button
-                      type="button"
-                      id="attach"
-                      className="secondary"
-                      aria-label="Attach image"
-                      title="Attach image"
-                      whileTap={{ scale: 0.95 }}
-                      onClick={() => {
-                        if (!sending) fileInputRef.current?.click();
-                      }}
-                    >
-                      <ImagePlus className="icon" aria-hidden="true" />
-                    </motion.button>
-                    <textarea
-                      ref={messageInputRef}
-                      id="message"
-                      rows={1}
-                      maxLength={MAX_MESSAGE_LENGTH}
-                      aria-label={`Message ${activeRoom.name}`}
-                      placeholder={`Message #${activeRoom.name} (Enter to send, Shift+Enter for newline)`}
-                      value={messageText}
-                      onChange={handleMessageInputChange}
-                      onKeyDown={handleComposerKeyDown}
-                      onPaste={e => {
-                        const item = [...(e.clipboardData?.items || [])].find(i =>
-                          i.type.startsWith('image/')
-                        );
-                        if (!item) return;
-                        e.preventDefault();
-                        selectImageFile(item.getAsFile());
-                      }}
-                    />
-                    <motion.button
-                      id="send"
-                      type="submit"
-                      className="btn-icon"
-                      disabled={sending || (!messageText.trim() && !pendingImage)}
-                      whileTap={{ scale: 0.97 }}
-                    >
-                      <SendHorizontal className="icon" aria-hidden="true" />
-                      <span className="hide-xs">Send</span>
-                    </motion.button>
+
+                  <div className="composer-wrap">
+                    {mentionCandidates.length > 0 && (
+                      <div className="mention-popup" role="listbox" aria-label="Mention a member">
+                        {mentionCandidates.map((m, idx) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            role="option"
+                            aria-selected={String(idx === mentionIndex)}
+                            className={`mention-option ${idx === mentionIndex ? 'is-selected' : ''}`}
+                            onMouseDown={e => {
+                              e.preventDefault();
+                              applyMention(m);
+                            }}
+                          >
+                            <Avatar name={m.name} avatarUrl={m.avatarUrl} size="sm" online={m.online} />
+                            <span>{m.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="composer-box">
+                      <input
+                        ref={fileInputRef}
+                        id="image-input"
+                        type="file"
+                        accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,.txt,.md,.docx,.pptx,.xlsx"
+                        hidden
+                        onChange={e => selectAttachmentFile(e.target.files?.[0])}
+                      />
+                      <motion.button
+                        type="button"
+                        id="attach"
+                        className="secondary"
+                        aria-label="Attach image or document"
+                        title="Attach image, PDF, or document"
+                        whileTap={{ scale: 0.95 }}
+                        onClick={() => {
+                          if (!sending) fileInputRef.current?.click();
+                        }}
+                      >
+                        <Paperclip className="icon" aria-hidden="true" />
+                      </motion.button>
+                      <textarea
+                        ref={messageInputRef}
+                        id="message"
+                        rows={1}
+                        maxLength={MAX_MESSAGE_LENGTH}
+                        aria-label={`Message ${activeRoom.name}`}
+                        placeholder={`Message #${activeRoom.name} (@ to mention, \`\`\` for code)`}
+                        value={messageText}
+                        onChange={handleMessageInputChange}
+                        onKeyDown={handleComposerKeyDown}
+                        onPaste={e => {
+                          const item = [...(e.clipboardData?.items || [])].find(i =>
+                            i.type.startsWith('image/')
+                          );
+                          if (!item) return;
+                          e.preventDefault();
+                          selectAttachmentFile(item.getAsFile());
+                        }}
+                      />
+                      <motion.button
+                        id="send"
+                        type="submit"
+                        className="btn-icon"
+                        disabled={sending || (!messageText.trim() && !pendingAttachment)}
+                        whileTap={{ scale: 0.97 }}
+                      >
+                        <SendHorizontal className="icon" aria-hidden="true" />
+                        <span className="hide-xs">Send</span>
+                      </motion.button>
+                    </div>
                   </div>
                   <small id="error" role="alert">
                     {composeError}
@@ -1478,6 +2131,12 @@ function App() {
               )}
             </section>
           </main>
+        </div>
+      )}
+
+      {toast && (
+        <div className="csr-toast" role="status" aria-live="polite">
+          {toast}
         </div>
       )}
 
@@ -1650,20 +2309,133 @@ function App() {
       >
         <div className="viewer-bar">
           <span id="viewer-caption">{viewerImage?.caption || ''}</span>
-          <button
-            type="button"
-            id="viewer-close"
-            className="secondary btn-icon"
-            aria-label="Close image"
-            onClick={() => setViewerImage(null)}
-          >
-            <X className="icon" aria-hidden="true" />
-            <span>Close</span>
-          </button>
+          <div className="viewer-actions">
+            {viewerImage?.src && (
+              <a
+                href={`${viewerImage.src}?download=1`}
+                download
+                className="doc-download-link"
+              >
+                <Download className="icon-xs" aria-hidden="true" />
+                <span>Download</span>
+              </a>
+            )}
+            <button
+              type="button"
+              id="viewer-close"
+              className="secondary btn-icon"
+              aria-label="Close image"
+              onClick={() => setViewerImage(null)}
+            >
+              <X className="icon" aria-hidden="true" />
+              <span>Close</span>
+            </button>
+          </div>
         </div>
         <div className="viewer-body">
           {viewerImage && <img id="viewer-img" src={viewerImage.src} alt={viewerImage.alt} />}
         </div>
+      </dialog>
+
+      <dialog
+        ref={pdfDialogRef}
+        id="pdf-viewer"
+        aria-label="PDF preview"
+        onClick={event => {
+          if (event.target === pdfDialogRef.current) setViewerPdf(null);
+        }}
+        onClose={() => setViewerPdf(null)}
+      >
+        <div className="viewer-bar">
+          <span id="viewer-caption">{viewerPdf?.name || 'Document'}</span>
+          <div className="viewer-actions">
+            {viewerPdf?.url && (
+              <a href={`${viewerPdf.url}?download=1`} download={viewerPdf.name} className="doc-download-link">
+                <Download className="icon-xs" aria-hidden="true" />
+                <span>Download</span>
+              </a>
+            )}
+            <button
+              type="button"
+              className="secondary btn-icon"
+              aria-label="Close PDF preview"
+              onClick={() => setViewerPdf(null)}
+            >
+              <X className="icon" aria-hidden="true" />
+              <span>Close</span>
+            </button>
+          </div>
+        </div>
+        <div className="pdf-viewer-body">
+          {viewerPdf && <iframe src={viewerPdf.url} title={viewerPdf.name} />}
+        </div>
+      </dialog>
+
+      <dialog
+        ref={savedDialogRef}
+        id="saved-dialog"
+        aria-label="Saved messages"
+        onClick={event => {
+          if (event.target === savedDialogRef.current) setSavedOpen(false);
+        }}
+        onClose={() => setSavedOpen(false)}
+      >
+        <div className="auth-header-row">
+          <h2>Saved messages</h2>
+          <button
+            type="button"
+            className="secondary auth-close-btn"
+            aria-label="Close saved messages"
+            onClick={() => setSavedOpen(false)}
+          >
+            <X className="icon" aria-hidden="true" />
+          </button>
+        </div>
+        {loadingSaved ? (
+          <p className="popover-empty">Loading saved messages…</p>
+        ) : savedBookmarks.length === 0 ? (
+          <p className="popover-empty">No bookmarked messages yet. Click the bookmark icon on any message to save it here.</p>
+        ) : (
+          <ul className="saved-list">
+            {savedBookmarks.map(bm => (
+              <li key={bm.id} className="saved-item">
+                <div className="saved-item-head">
+                  <span className="saved-room-tag">#{bm.roomName || bm.room}</span>
+                  <strong>{bm.author}</strong>
+                  <time>{formatDateSeparator(bm.time)}</time>
+                </div>
+                <p className="saved-item-body">{bm.body || bm.attachment?.name || 'Attachment'}</p>
+                <div className="saved-item-actions">
+                  <button
+                    type="button"
+                    className="secondary btn-sm"
+                    onClick={() => {
+                      setSavedOpen(false);
+                      if (bm.room !== room) openRoom(bm.room);
+                      setTimeout(() => jumpToMessage(bm.id), 250);
+                    }}
+                  >
+                    Open in room
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary btn-sm"
+                    onClick={async () => {
+                      await apiFetch(
+                        `/messages/bookmark?room=${encodeURIComponent(bm.room)}&id=${encodeURIComponent(bm.id)}`,
+                        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) }
+                      );
+                      setSavedBookmarks(prev => prev.filter(item => item.id !== bm.id));
+                      setMessages(prev => prev.map(m => (m.id === bm.id ? { ...m, bookmarked: false } : m)));
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </dialog>
     </MotionConfig>
   );

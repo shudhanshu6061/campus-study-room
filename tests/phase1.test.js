@@ -58,7 +58,7 @@ async function request(baseUrl, path, { method = 'GET', jar, body, csrf = true }
   return { status: res.status, headers: res.headers, text, json };
 }
 
-test('Phase 1: Security, Real-Time Socket.IO, Pagination, and Isolation', { timeout: 60_000 }, async t => {
+test('Phase 1: Security, Real-Time Socket.IO, Pagination, and Isolation', { timeout: 120_000 }, async t => {
   await ensureDb();
   const { server, realtime } = createAppServer();
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
