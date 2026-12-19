@@ -1,99 +1,16 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Campus Study Room</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=Instrument+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap"><link rel="stylesheet" href="/style.css"><script defer src="/client.js"></script></head>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Campus Study Room</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/client.js"></script>
+</head>
 <body>
-<div class="shell">
-<header>
-  <span class="brand">Campus Study Room</span>
-  <div class="header-account">
-    <span id="identity"></span>
-    <button id="logout-btn" type="button" class="secondary" hidden>Sign out</button>
-  </div>
-</header>
-<main>
-  <aside>
-    <h2>Study rooms</h2>
-    <nav id="rooms" aria-label="Study rooms"></nav>
-    <button id="new-room" type="button"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg><span>New room</span></button>
-  </aside>
-  <section id="room-section">
-    <div class="top">
-      <h1 id="title">Select a room</h1>
-      <div class="top-meta">
-        <button id="copy-link" type="button" class="secondary" hidden>Copy room link</button>
-        <button id="delete-room" type="button" class="danger-outline" hidden>Delete room</button>
-        <span id="joinees" aria-live="polite"></span>
-        <span id="status" role="status" data-state="connecting" hidden><span class="dot" aria-hidden="true"></span><span class="status-text">Connecting</span></span>
-      </div>
-    </div>
-    <div id="feed" role="log" aria-label="Messages"></div>
-    <form id="compose" hidden>
-      <label for="message">Message to the room</label>
-      <div id="preview" hidden><img id="preview-img" alt="Selected image preview"><span id="preview-name"></span><button type="button" id="remove-image" class="secondary" aria-label="Remove image">Remove</button></div>
-      <div class="row"><input id="image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden><button type="button" id="attach" class="secondary" aria-label="Attach image" title="Attach image"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.5" cy="6.5" r="1"/><path d="M14 11l-3-3-5 5"/></svg></button><input id="message" maxlength="1000" autocomplete="off" placeholder="Write a message"><button id="send">Send</button></div>
-      <small id="error" role="alert"></small>
-    </form>
-  </section>
-</main>
-</div>
-
-<dialog id="auth-dialog">
-  <form id="auth-form">
-    <h2 id="auth-heading">Sign in</h2>
-    <p id="auth-invite-note" class="auth-note" hidden>Sign in or create an account to join this study room.</p>
-    <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
-      <button type="button" id="tab-login" role="tab" aria-selected="true" class="auth-tab">Sign in</button>
-      <button type="button" id="tab-signup" role="tab" aria-selected="false" class="auth-tab">Create account</button>
-    </div>
-    <div class="field" id="auth-name-field" hidden>
-      <label for="auth-name">Display name</label>
-      <input id="auth-name" maxlength="32" autocomplete="name" placeholder="Your name">
-    </div>
-    <div class="field">
-      <label for="auth-email">Email</label>
-      <input id="auth-email" type="email" maxlength="120" required autocomplete="email" placeholder="student@campus.edu">
-    </div>
-    <div class="field">
-      <label for="auth-password">Password</label>
-      <input id="auth-password" type="password" minlength="6" maxlength="128" required autocomplete="current-password" placeholder="At least 6 characters">
-    </div>
-    <small id="auth-error" role="alert"></small>
-    <div class="actions">
-      <button id="auth-submit" type="submit">Sign in</button>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="create-room">
-  <form id="room-form">
-    <h2>Create a study room</h2>
-    <label for="room-name">Room name</label>
-    <input id="room-name" maxlength="40" required autocomplete="off" placeholder="Operating Systems">
-    <small id="room-error" role="alert"></small>
-    <div class="actions">
-      <button type="button" id="cancel-room" class="secondary">Cancel</button>
-      <button id="create-room-submit">Create room</button>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="confirm-delete">
-  <form id="delete-room-form">
-    <h2 id="delete-room-heading">Delete room?</h2>
-    <p id="delete-room-text" class="dialog-copy"></p>
-    <small id="delete-room-error" role="alert"></small>
-    <div class="actions">
-      <button type="button" id="cancel-delete" class="secondary">Cancel</button>
-      <button id="confirm-delete-submit" type="submit" class="danger">Delete room</button>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="image-viewer" aria-label="Image preview">
-  <div class="viewer-bar">
-    <span id="viewer-caption"></span>
-    <button type="button" id="viewer-close" class="secondary" aria-label="Close image">Close</button>
-  </div>
-  <div class="viewer-body">
-    <img id="viewer-img" alt="">
-  </div>
-</dialog>
-</body></html>
+  <div id="root"></div>
+</body>
+</html>
