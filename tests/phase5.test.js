@@ -263,6 +263,21 @@ test('Phase 5: Personal Dashboard, Profile, Notifications & Room RBAC', { timeou
   const notifAfter = await request(baseUrl, '/notifications', { jar: bob.jar });
   assert.equal(notifAfter.json.unreadCount, 0);
 
+  // Muting room suppresses subsequent mention notifications for Bob
+  const muteRes = await request(baseUrl, `/rooms/preferences?room=${encodeURIComponent(room)}`, {
+    method: 'PATCH',
+    jar: bob.jar,
+    body: { notifyPref: 'mute' }
+  });
+  assert.equal(muteRes.status, 200);
+  await request(baseUrl, `/messages?room=${encodeURIComponent(room)}`, {
+    method: 'POST',
+    jar: alice.jar,
+    body: { body: `Muted ping @${bob.user.name}` }
+  });
+  const notifMuted = await request(baseUrl, '/notifications', { jar: bob.jar });
+  assert.equal(notifMuted.json.unreadCount, 0);
+
   // 4. Personal Dashboard real DB stats
   await getPool().query(
     `INSERT INTO study_sessions(user_id, room_slug, mode, duration_sec, completed_at) VALUES($1, $2, 'focus', 1500, $3)`,

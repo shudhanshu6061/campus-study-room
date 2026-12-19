@@ -2,12 +2,13 @@
   "name": "campus-study-room",
   "version": "1.0.0",
   "private": true,
-  "description": "Campus study room chat using Node.js built-in HTTP, Vercel, and Neon Postgres",
+  "description": "Real-time collaborative learning platform with Socket.IO, React 19, Node.js, and Neon Postgres",
   "main": "index.js",
   "scripts": {
     "build": "esbuild src/client.jsx --bundle --format=iife --minify --outfile=public/client.js && node --check index.js && node --check lib/config.js && node --check lib/db.js && node --check lib/security.js && node --check lib/auth.js && node --check lib/rooms.js && node --check lib/messages.js && node --check lib/pomodoro.js && node --check lib/doubts.js && node --check lib/resources.js && node --check lib/quizzes.js && node --check lib/tasks.js && node --check lib/dashboard.js && node --check lib/profile.js && node --check lib/realtime.js && node --check lib/backend.js && node --check public/client.js",
     "start": "node index.js",
-    "dev": "node --watch index.js"
+    "dev": "node --watch index.js",
+    "test": "node --test --test-concurrency=1 tests/phase1.test.js tests/phase2.test.js tests/phase3.test.js tests/phase4.test.js tests/phase5.test.js"
   },
   "engines": {
     "node": ">=24.0.0"
