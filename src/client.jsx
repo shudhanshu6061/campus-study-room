@@ -7,6 +7,7 @@ import Avatar from './components/Avatar';
 import { apiFetch, createUuid } from './lib/api';
 import {
   AlertCircle,
+  BookOpen,
   Check,
   CheckCheck,
   ChevronUp,
@@ -16,9 +17,12 @@ import {
   ImagePlus,
   Loader2,
   LogOut,
+  Menu,
+  Moon,
   Plus,
   RotateCcw,
   SendHorizontal,
+  Sun,
   Trash2,
   Users,
   X
@@ -83,17 +87,41 @@ function mergeMessages(existing, incoming) {
   return result;
 }
 
+function FeedSkeleton() {
+  return (
+    <div className="feed-skeleton" aria-hidden="true">
+      {[1, 2, 3].map(idx => (
+        <div key={idx} className="skeleton-row">
+          <div className="skeleton-avatar" />
+          <div className="skeleton-lines">
+            <div className="skeleton-line short" />
+            <div className="skeleton-line long" />
+            {idx === 2 && <div className="skeleton-line medium" />}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function App() {
+  const [theme, setTheme] = useState(() => {
+    const saved = localStorage.getItem('csr_theme');
+    if (saved === 'dark' || saved === 'light') return saved;
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  });
   const [currentUser, setCurrentUser] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [rooms, setRooms] = useState([]);
   const [room, setRoom] = useState(() => sessionStorage.getItem('room') || '');
   const [messages, setMessages] = useState([]);
+  const [roomLoading, setRoomLoading] = useState(false);
   const [hasMoreHistory, setHasMoreHistory] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [noRoomsNotice, setNoRoomsNotice] = useState('');
   const [members, setMembers] = useState([]);
   const [membersOpen, setMembersOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [typingUsers, setTypingUsers] = useState([]);
   const [status, setStatus] = useState({ visible: false, state: 'connecting', text: 'Connecting' });
   const [connected, setConnected] = useState(false);
@@ -132,7 +160,7 @@ function App() {
   // Image lightbox state
   const [viewerImage, setViewerImage] = useState(null);
 
-  // Refs for real-time coordination
+  // Refs
   const pendingInviteRef = useRef(new URLSearchParams(location.search).get('join') || '');
   const socketRef = useRef(null);
   const copyTimerRef = useRef(null);
@@ -142,17 +170,16 @@ function App() {
   const scrollPreserveRef = useRef(null);
   const roomsRef = useRef(rooms);
   const roomRef = useRef(room);
-  const connectedRef = useRef(connected);
   const currentUserRef = useRef(currentUser);
 
   roomsRef.current = rooms;
   roomRef.current = room;
-  connectedRef.current = connected;
   currentUserRef.current = currentUser;
 
   const feedRef = useRef(null);
   const fileInputRef = useRef(null);
   const messageInputRef = useRef(null);
+  const membersWrapRef = useRef(null);
   const authDialogRef = useRef(null);
   const authNameRef = useRef(null);
   const authEmailRef = useRef(null);
@@ -163,6 +190,52 @@ function App() {
 
   const activeRoom = rooms.find(item => item.slug === room) || null;
   const onlineCount = useMemo(() => members.filter(m => m.online).length, [members]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('csr_theme', theme);
+  }, [theme]);
+
+  // Close members popover on outside click or Escape
+  useEffect(() => {
+    if (!membersOpen) return undefined;
+    const onPointerDown = event => {
+      if (membersWrapRef.current && !membersWrapRef.current.contains(event.target)) {
+        setMembersOpen(false);
+      }
+    };
+    const onKeyDown = event => {
+      if (event.key === 'Escape') setMembersOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [membersOpen]);
+
+  // Close mobile sidebar on Escape
+  useEffect(() => {
+    if (!sidebarOpen) return undefined;
+    const onKeyDown = event => {
+      if (event.key === 'Escape') setSidebarOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [sidebarOpen]);
+
+  // Auto-resize composer textarea cleanly
+  const resizeComposer = useCallback(() => {
+    const el = messageInputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, []);
+
+  useEffect(() => {
+    resizeComposer();
+  }, [messageText, resizeComposer]);
 
   const clearPendingImage = useCallback(() => {
     setPendingImage(null);
@@ -178,7 +251,6 @@ function App() {
     });
   }, []);
 
-  // Preserve scroll position when older messages are prepended
   useLayoutEffect(() => {
     if (scrollPreserveRef.current !== null && feedRef.current) {
       const prevHeight = scrollPreserveRef.current;
@@ -208,9 +280,11 @@ function App() {
     setRooms([]);
     setRoom('');
     setMessages([]);
+    setRoomLoading(false);
     setHasMoreHistory(false);
     setMembers([]);
     setMembersOpen(false);
+    setSidebarOpen(false);
     setTypingUsers([]);
     setNoRoomsNotice('');
     lastMessageIdRef.current = 0;
@@ -228,6 +302,7 @@ function App() {
     (noticeText = 'You have no study rooms yet.') => {
       setRoom('');
       setMessages([]);
+      setRoomLoading(false);
       setHasMoreHistory(false);
       setMembers([]);
       setTypingUsers([]);
@@ -260,8 +335,10 @@ function App() {
     (targetRoom, afterId = 0) => {
       const sock = socketRef.current;
       if (!targetRoom || !sock || !sock.connected) return;
+      if (afterId === 0) setRoomLoading(true);
       sock.emit('room:sync', { room: targetRoom, afterId }, res => {
         if (roomRef.current !== targetRoom) return;
+        setRoomLoading(false);
         if (!res?.ok) {
           setComposeError(res?.error || 'Could not sync room.');
           return;
@@ -414,8 +491,10 @@ function App() {
       setCopiedLink(false);
       setMembers([]);
       setMembersOpen(false);
+      setSidebarOpen(false);
       setTypingUsers([]);
       setMessages([]);
+      setRoomLoading(true);
       setHasMoreHistory(false);
       setMessageText('');
       setComposeError('');
@@ -497,7 +576,6 @@ function App() {
     [connectSocket, handleUnauthorized, openRoom, showNoRoomsState]
   );
 
-  // Boot
   useEffect(() => {
     let active = true;
     (async () => {
@@ -523,7 +601,6 @@ function App() {
     };
   }, [disconnectSocket, startAuthenticatedApp]);
 
-  // Sync native <dialog> modals
   useEffect(() => {
     const dialog = authDialogRef.current;
     if (!dialog) return;
@@ -811,8 +888,7 @@ function App() {
     }, 2200);
   };
 
-  const handleSendMessage = async event => {
-    event.preventDefault();
+  const submitMessage = async () => {
     const body = messageText.trim();
     if ((!body && !pendingImage) || sending || !room) return;
 
@@ -872,6 +948,18 @@ function App() {
     requestAnimationFrame(() => messageInputRef.current?.focus());
   };
 
+  const handleSendMessage = async event => {
+    event.preventDefault();
+    await submitMessage();
+  };
+
+  const handleComposerKeyDown = event => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      submitMessage();
+    }
+  };
+
   const retryFailedMessage = async failedMsg => {
     if (!failedMsg?.clientMsgId) return;
     setMessages(prev =>
@@ -907,6 +995,7 @@ function App() {
       setAuthOpen(true);
       return;
     }
+    setSidebarOpen(false);
     setNewRoomName('');
     setRoomError('');
     setCreateOpen(true);
@@ -924,6 +1013,10 @@ function App() {
     setDeleteTarget(info);
   };
 
+  const toggleTheme = () => {
+    setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
   const typingText = useMemo(() => {
     if (!typingUsers.length) return '';
     if (typingUsers.length === 1) return `${typingUsers[0].name} is typing…`;
@@ -936,8 +1029,20 @@ function App() {
       {!currentUser ? (
         <div className="landing-shell">
           <header className="landing-header">
-            <span className="brand">Campus Study Room</span>
+            <span className="brand">
+              <BookOpen className="brand-icon" aria-hidden="true" />
+              <span>Campus Study Room</span>
+            </span>
             <div className="header-account">
+              <button
+                type="button"
+                className="secondary theme-toggle-btn"
+                aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+                onClick={toggleTheme}
+              >
+                {theme === 'dark' ? <Sun className="icon" aria-hidden="true" /> : <Moon className="icon" aria-hidden="true" />}
+              </button>
               <button type="button" className="secondary" onClick={() => openAuthModal('login')}>
                 Sign in
               </button>
@@ -949,33 +1054,76 @@ function App() {
           {authChecked ? (
             <FeaturesShowcase onOpenAuth={openAuthModal} />
           ) : (
-            <div className="landing-loading" aria-busy="true" />
+            <div className="landing-loading" aria-busy="true">
+              <Loader2 className="icon spin" aria-hidden="true" />
+            </div>
           )}
         </div>
       ) : (
         <div className="shell">
-          <header>
-            <span className="brand">Campus Study Room</span>
+          <header className="app-header">
+            <div className="header-left">
+              <button
+                type="button"
+                className="secondary mobile-menu-btn"
+                aria-label={sidebarOpen ? 'Close rooms menu' : 'Open rooms menu'}
+                aria-expanded={String(sidebarOpen)}
+                onClick={() => setSidebarOpen(v => !v)}
+              >
+                {sidebarOpen ? <X className="icon" aria-hidden="true" /> : <Menu className="icon" aria-hidden="true" />}
+              </button>
+              <span className="brand">
+                <BookOpen className="brand-icon" aria-hidden="true" />
+                <span>Campus Study Room</span>
+              </span>
+            </div>
             <div className="header-account">
-              <span id="identity">{currentUser?.name || ''}</span>
-              {currentUser && (
-                <motion.button
-                  id="logout-btn"
-                  type="button"
-                  className="secondary btn-icon"
-                  whileTap={{ scale: 0.97 }}
-                  onClick={handleLogout}
-                >
-                  <LogOut className="icon" aria-hidden="true" />
-                  <span>Sign out</span>
-                </motion.button>
-              )}
+              <button
+                type="button"
+                className="secondary theme-toggle-btn"
+                aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+                onClick={toggleTheme}
+              >
+                {theme === 'dark' ? <Sun className="icon" aria-hidden="true" /> : <Moon className="icon" aria-hidden="true" />}
+              </button>
+              <div className="identity-chip">
+                <Avatar name={currentUser.name} avatarUrl={currentUser.avatarUrl} size="sm" />
+                <span id="identity">{currentUser.name}</span>
+              </div>
+              <motion.button
+                id="logout-btn"
+                type="button"
+                className="secondary btn-icon"
+                whileTap={{ scale: 0.97 }}
+                onClick={handleLogout}
+              >
+                <LogOut className="icon" aria-hidden="true" />
+                <span className="hide-xs">Sign out</span>
+              </motion.button>
             </div>
           </header>
 
-          <main>
-            <aside>
-              <h2>Study rooms</h2>
+          <main className="workspace-main">
+            {sidebarOpen && (
+              <div
+                className="sidebar-backdrop"
+                aria-hidden="true"
+                onClick={() => setSidebarOpen(false)}
+              />
+            )}
+            <aside className={`rooms-sidebar ${sidebarOpen ? 'is-open' : ''}`}>
+              <div className="sidebar-head">
+                <h2>Study rooms</h2>
+                <button
+                  type="button"
+                  className="secondary sidebar-close-btn"
+                  aria-label="Close rooms sidebar"
+                  onClick={() => setSidebarOpen(false)}
+                >
+                  <X className="icon" aria-hidden="true" />
+                </button>
+              </div>
               <nav id="rooms" aria-label="Study rooms">
                 <AnimatePresence initial={false}>
                   {rooms.map(item => {
@@ -998,6 +1146,7 @@ function App() {
                           aria-current={String(isCurrent)}
                           onClick={() => {
                             if (item.slug !== room) openRoom(item.slug);
+                            else setSidebarOpen(false);
                           }}
                         >
                           <Hash className="icon" aria-hidden="true" />
@@ -1035,13 +1184,21 @@ function App() {
 
             <section id="room-section">
               <div className="top">
-                <h1 id="title">
-                  {activeRoom
-                    ? activeRoom.name
-                    : currentUser && !rooms.length
-                      ? 'Your study rooms'
-                      : 'Select a room'}
-                </h1>
+                <div className="top-title-group">
+                  <h1 id="title">
+                    {activeRoom
+                      ? activeRoom.name
+                      : currentUser && !rooms.length
+                        ? 'Your study rooms'
+                        : 'Select a room'}
+                  </h1>
+                  {status.visible && (
+                    <span id="status" role="status" data-state={status.state}>
+                      <span className="dot" aria-hidden="true" />
+                      <span className="status-text">{status.text}</span>
+                    </span>
+                  )}
+                </div>
                 <div className="top-meta">
                   {activeRoom?.inviteCode && (
                     <motion.button
@@ -1052,23 +1209,11 @@ function App() {
                       onClick={handleCopyLink}
                     >
                       {copiedLink ? <Check className="icon" aria-hidden="true" /> : <Copy className="icon" aria-hidden="true" />}
-                      <span>{copiedLink ? 'Link copied!' : 'Copy room link'}</span>
+                      <span>{copiedLink ? 'Copied!' : 'Invite link'}</span>
                     </motion.button>
                   )}
                   {activeRoom && (
-                    <motion.button
-                      id="delete-room"
-                      type="button"
-                      className="danger-outline btn-icon"
-                      whileTap={{ scale: 0.97 }}
-                      onClick={() => promptDeleteRoom(activeRoom)}
-                    >
-                      <Trash2 className="icon" aria-hidden="true" />
-                      <span>{activeRoom.isOwner ? 'Delete room' : 'Leave room'}</span>
-                    </motion.button>
-                  )}
-                  {activeRoom && (
-                    <div className="members-dropdown-wrap">
+                    <div className="members-dropdown-wrap" ref={membersWrapRef}>
                       <button
                         type="button"
                         id="joinees"
@@ -1102,11 +1247,17 @@ function App() {
                       )}
                     </div>
                   )}
-                  {status.visible && (
-                    <span id="status" role="status" data-state={status.state}>
-                      <span className="dot" aria-hidden="true" />
-                      <span className="status-text">{status.text}</span>
-                    </span>
+                  {activeRoom && (
+                    <motion.button
+                      id="delete-room"
+                      type="button"
+                      className="danger-outline btn-icon"
+                      whileTap={{ scale: 0.97 }}
+                      onClick={() => promptDeleteRoom(activeRoom)}
+                    >
+                      <Trash2 className="icon" aria-hidden="true" />
+                      <span className="hide-xs">{activeRoom.isOwner ? 'Delete' : 'Leave'}</span>
+                    </motion.button>
                   )}
                 </div>
               </div>
@@ -1151,15 +1302,18 @@ function App() {
                       <span>Create your first room</span>
                     </motion.button>
                   </motion.div>
-                ) : activeRoom && connected && messages.length === 0 ? (
-                  <motion.p
+                ) : activeRoom && roomLoading && messages.length === 0 ? (
+                  <FeedSkeleton />
+                ) : activeRoom && messages.length === 0 ? (
+                  <motion.div
                     id="empty"
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     transition={{ duration: 0.2 }}
                   >
-                    Start the conversation in {activeRoom.name}
-                  </motion.p>
+                    <p className="empty-title">Welcome to #{activeRoom.name}</p>
+                    <p className="empty-hint">Send a message or paste an image to start studying together.</p>
+                  </motion.div>
                 ) : (
                   <AnimatePresence initial={false}>
                     {messages.map(msg => {
@@ -1171,13 +1325,13 @@ function App() {
                       return (
                         <motion.article
                           key={msg.id || msg.clientMsgId || `${msg.author}-${msg.time}`}
-                          className={msg.deliveryState === 'sending' ? 'is-pending' : ''}
+                          className={`msg-item ${msg.deliveryState === 'sending' ? 'is-pending' : ''}`}
                           initial={{ opacity: 0, y: 6 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                         >
                           <div className="msg-row">
-                            <Avatar name={msg.author} avatarUrl={msg.avatarUrl} size="md" />
+                            <Avatar name={msg.author} avatarUrl={msg.avatarUrl} size="lg" />
                             <div className="msg-content">
                               <div className="meta">
                                 <span className="author">{msg.author}</span>
@@ -1237,7 +1391,6 @@ function App() {
                   <div className="typing-bar" aria-live="polite">
                     {typingText}
                   </div>
-                  <label htmlFor="message">Message to the room</label>
                   <AnimatePresence>
                     {pendingImage && (
                       <motion.div
@@ -1266,7 +1419,7 @@ function App() {
                       </motion.div>
                     )}
                   </AnimatePresence>
-                  <div className="row">
+                  <div className="composer-box">
                     <input
                       ref={fileInputRef}
                       id="image-input"
@@ -1288,14 +1441,16 @@ function App() {
                     >
                       <ImagePlus className="icon" aria-hidden="true" />
                     </motion.button>
-                    <input
+                    <textarea
                       ref={messageInputRef}
                       id="message"
+                      rows={1}
                       maxLength={MAX_MESSAGE_LENGTH}
-                      autoComplete="off"
-                      placeholder={`Message ${activeRoom.name}`}
+                      aria-label={`Message ${activeRoom.name}`}
+                      placeholder={`Message #${activeRoom.name} (Enter to send, Shift+Enter for newline)`}
                       value={messageText}
                       onChange={handleMessageInputChange}
+                      onKeyDown={handleComposerKeyDown}
                       onPaste={e => {
                         const item = [...(e.clipboardData?.items || [])].find(i =>
                           i.type.startsWith('image/')
@@ -1313,7 +1468,7 @@ function App() {
                       whileTap={{ scale: 0.97 }}
                     >
                       <SendHorizontal className="icon" aria-hidden="true" />
-                      <span>Send</span>
+                      <span className="hide-xs">Send</span>
                     </motion.button>
                   </div>
                   <small id="error" role="alert">
