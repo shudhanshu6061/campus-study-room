@@ -8,12 +8,15 @@ import MessageItem from './components/MessageItem';
 import PomodoroPanel, { computeLiveRemaining, formatMmSs, playCompletionChime } from './components/PomodoroPanel';
 import DoubtsPanel from './components/DoubtsPanel';
 import ResourcesPanel from './components/ResourcesPanel';
+import QuizzesPanel from './components/QuizzesPanel';
+import TasksPanel from './components/TasksPanel';
 import { apiFetch, createUuid } from './lib/api';
 import {
   ArrowDown,
   BookOpen,
   Bookmark,
   Check,
+  CheckSquare,
   ChevronUp,
   Copy,
   Download,
@@ -21,6 +24,7 @@ import {
   FolderOpen,
   Hash,
   HelpCircle,
+  ListChecks,
   Loader2,
   LogOut,
   Menu,
@@ -231,6 +235,25 @@ function App() {
   const [resourceCategory, setResourceCategory] = useState('all');
   const [resourceBookmarkedOnly, setResourceBookmarkedOnly] = useState(false);
   const [resourceSearchQuery, setResourceSearchQuery] = useState('');
+
+  // Phase 4: Quizzes & Tasks
+  const [quizzes, setQuizzes] = useState([]);
+  const [quizzesLoading, setQuizzesLoading] = useState(false);
+  const [liveLeaderboardEvent, setLiveLeaderboardEvent] = useState(null);
+
+  const [tasks, setTasks] = useState([]);
+  const [taskSummary, setTaskSummary] = useState({
+    total: 0,
+    pending: 0,
+    inProgress: 0,
+    completed: 0,
+    overdue: 0,
+    myDueSoon: 0
+  });
+  const [tasksLoading, setTasksLoading] = useState(false);
+  const [taskStatusFilter, setTaskStatusFilter] = useState('all');
+  const [taskMineOnly, setTaskMineOnly] = useState(false);
+  const [taskSearchQuery, setTaskSearchQuery] = useState('');
 
   const pomoSoundRef = useRef(pomoSoundEnabled);
   pomoSoundRef.current = pomoSoundEnabled;
@@ -720,6 +743,41 @@ function App() {
       setResources(prev => prev.filter(r => r.id !== payload.id));
     });
 
+    sock.on('quiz:new', quiz => {
+      if (!quiz || quiz.room !== roomRef.current) return;
+      setQuizzes(prev => (prev.some(q => q.id === quiz.id) ? prev : [quiz, ...prev]));
+    });
+
+    sock.on('quiz:status', payload => {
+      if (!payload?.id || payload.room !== roomRef.current) return;
+      setQuizzes(prev => prev.map(q => (q.id === payload.id ? { ...q, status: payload.status } : q)));
+    });
+
+    sock.on('quiz:deleted', payload => {
+      if (!payload?.id || payload.room !== roomRef.current) return;
+      setQuizzes(prev => prev.filter(q => q.id !== payload.id));
+    });
+
+    sock.on('quiz:leaderboard', payload => {
+      if (!payload?.quizId || payload.room !== roomRef.current) return;
+      setLiveLeaderboardEvent(payload);
+    });
+
+    sock.on('task:new', task => {
+      if (!task || task.room !== roomRef.current) return;
+      setTasks(prev => (prev.some(t => t.id === task.id) ? prev : [task, ...prev]));
+    });
+
+    sock.on('task:updated', task => {
+      if (!task || task.room !== roomRef.current) return;
+      setTasks(prev => prev.map(t => (t.id === task.id ? task : t)));
+    });
+
+    sock.on('task:deleted', payload => {
+      if (!payload?.id || payload.room !== roomRef.current) return;
+      setTasks(prev => prev.filter(t => t.id !== payload.id));
+    });
+
     sock.on('presence:update', payload => {
       if (!payload || payload.room !== roomRef.current) return;
       if (Array.isArray(payload.members)) {
@@ -797,6 +855,8 @@ function App() {
       setPomodoroHistory([]);
       setDoubts([]);
       setResources([]);
+      setQuizzes([]);
+      setTasks([]);
       setRoomLoading(true);
       setHasMoreHistory(false);
       setShowJumpLatest(false);
@@ -1788,6 +1848,169 @@ function App() {
     showToast('Resource deleted');
   };
 
+  // Phase 4: Quizzes & Tasks Fetch & Handlers
+  useEffect(() => {
+    if (!room || activeTab !== 'quizzes') return undefined;
+    let active = true;
+    setQuizzesLoading(true);
+    apiFetch(`/quizzes?room=${encodeURIComponent(room)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (active && data?.quizzes) setQuizzes(data.quizzes);
+      })
+      .finally(() => {
+        if (active) setQuizzesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [room, activeTab]);
+
+  const fetchTasks = useCallback(async () => {
+    if (!room) return;
+    const params = new URLSearchParams({
+      room,
+      status: taskStatusFilter,
+      mine: taskMineOnly ? '1' : '0',
+      q: taskSearchQuery.trim()
+    });
+    const res = await apiFetch(`/tasks?${params.toString()}`);
+    if (res.ok && roomRef.current === room) {
+      const data = await res.json();
+      setTasks(Array.isArray(data.tasks) ? data.tasks : []);
+      if (data.summary) setTaskSummary(data.summary);
+    }
+  }, [room, taskStatusFilter, taskMineOnly, taskSearchQuery]);
+
+  useEffect(() => {
+    if (!room || activeTab !== 'tasks') return undefined;
+    let active = true;
+    setTasksLoading(true);
+    const timer = setTimeout(() => {
+      fetchTasks().finally(() => {
+        if (active) setTasksLoading(false);
+      });
+    }, taskSearchQuery ? 250 : 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [room, activeTab, fetchTasks, taskSearchQuery]);
+
+  const handleCreateQuiz = async payload => {
+    const res = await apiFetch(`/quizzes?room=${encodeURIComponent(room)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) return { error: (await res.text()) || 'Could not create quiz.' };
+    showToast('Live quiz published');
+    return { ok: true };
+  };
+
+  const handleStartQuiz = async quizId => {
+    const res = await apiFetch(
+      `/quizzes/play?room=${encodeURIComponent(room)}&id=${encodeURIComponent(quizId)}&start=1`
+    );
+    if (!res.ok) {
+      showToast((await res.text()) || 'Could not load quiz.');
+      return null;
+    }
+    return res.json();
+  };
+
+  const handleSubmitQuiz = async (quizId, answers) => {
+    const res = await apiFetch(
+      `/quizzes/submit?room=${encodeURIComponent(room)}&id=${encodeURIComponent(quizId)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ answers })
+      }
+    );
+    if (!res.ok) {
+      showToast((await res.text()) || 'Could not submit quiz.');
+      return null;
+    }
+    const data = await res.json();
+    const listRes = await apiFetch(`/quizzes?room=${encodeURIComponent(room)}`).catch(() => null);
+    if (listRes?.ok) {
+      const listData = await listRes.json();
+      if (listData?.quizzes) setQuizzes(listData.quizzes);
+    }
+    return data;
+  };
+
+  const handleViewQuizResults = async quizId => {
+    const res = await apiFetch(
+      `/quizzes/results?room=${encodeURIComponent(room)}&id=${encodeURIComponent(quizId)}`
+    );
+    if (!res.ok) return null;
+    return res.json();
+  };
+
+  const handleToggleQuizStatus = async (quizId, status) => {
+    const res = await apiFetch(
+      `/quizzes/status?room=${encodeURIComponent(room)}&id=${encodeURIComponent(quizId)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status })
+      }
+    );
+    if (!res.ok) showToast((await res.text()) || 'Could not update quiz.');
+  };
+
+  const handleDeleteQuiz = async quizId => {
+    const res = await apiFetch(
+      `/quizzes?room=${encodeURIComponent(room)}&id=${encodeURIComponent(quizId)}`,
+      { method: 'DELETE' }
+    );
+    if (!res.ok) showToast((await res.text()) || 'Could not delete quiz.');
+    else showToast('Quiz deleted');
+  };
+
+  const handleCreateTask = async payload => {
+    const res = await apiFetch(`/tasks?room=${encodeURIComponent(room)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) return { error: (await res.text()) || 'Could not create task.' };
+    await fetchTasks();
+    showToast('Task created');
+    return { ok: true };
+  };
+
+  const handleUpdateTask = async (taskId, payload) => {
+    const res = await apiFetch(
+      `/tasks?room=${encodeURIComponent(room)}&id=${encodeURIComponent(taskId)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }
+    );
+    if (!res.ok) {
+      showToast((await res.text()) || 'Could not update task.');
+      return;
+    }
+    await fetchTasks();
+  };
+
+  const handleDeleteTask = async taskId => {
+    const res = await apiFetch(
+      `/tasks?room=${encodeURIComponent(room)}&id=${encodeURIComponent(taskId)}`,
+      { method: 'DELETE' }
+    );
+    if (!res.ok) {
+      showToast((await res.text()) || 'Could not delete task.');
+      return;
+    }
+    await fetchTasks();
+    showToast('Task deleted');
+  };
+
   const openNewRoomModal = () => {
     if (!currentUser) {
       setAuthOpen(true);
@@ -2208,6 +2431,28 @@ function App() {
                   <button
                     type="button"
                     role="tab"
+                    id="tab-room-quizzes"
+                    aria-selected={String(activeTab === 'quizzes')}
+                    className={`room-nav-tab ${activeTab === 'quizzes' ? 'is-active' : ''}`}
+                    onClick={() => setActiveTab('quizzes')}
+                  >
+                    <ListChecks className="icon-xs" aria-hidden="true" />
+                    <span>Quizzes</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-room-tasks"
+                    aria-selected={String(activeTab === 'tasks')}
+                    className={`room-nav-tab ${activeTab === 'tasks' ? 'is-active' : ''}`}
+                    onClick={() => setActiveTab('tasks')}
+                  >
+                    <CheckSquare className="icon-xs" aria-hidden="true" />
+                    <span>Tasks</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
                     id="tab-room-focus"
                     aria-selected={String(activeTab === 'focus')}
                     className={`room-nav-tab ${activeTab === 'focus' ? 'is-active' : ''}`}
@@ -2254,6 +2499,39 @@ function App() {
                   onPostAnswer={handlePostDoubtAnswer}
                   onToggleUpvote={handleToggleDoubtUpvote}
                   onAcceptAnswer={handleAcceptDoubtAnswer}
+                />
+              ) : activeRoom && activeTab === 'quizzes' ? (
+                <QuizzesPanel
+                  room={room}
+                  currentUser={currentUser}
+                  canModerate={canModerate}
+                  quizzes={quizzes}
+                  loading={quizzesLoading}
+                  liveLeaderboardEvent={liveLeaderboardEvent}
+                  onCreateQuiz={handleCreateQuiz}
+                  onStartQuiz={handleStartQuiz}
+                  onSubmitQuiz={handleSubmitQuiz}
+                  onViewResults={handleViewQuizResults}
+                  onToggleStatus={handleToggleQuizStatus}
+                  onDeleteQuiz={handleDeleteQuiz}
+                />
+              ) : activeRoom && activeTab === 'tasks' ? (
+                <TasksPanel
+                  currentUser={currentUser}
+                  canModerate={canModerate}
+                  members={members}
+                  tasks={tasks}
+                  summary={taskSummary}
+                  loading={tasksLoading}
+                  statusFilter={taskStatusFilter}
+                  mineOnly={taskMineOnly}
+                  searchQuery={taskSearchQuery}
+                  onChangeFilter={setTaskStatusFilter}
+                  onToggleMineOnly={setTaskMineOnly}
+                  onChangeSearch={setTaskSearchQuery}
+                  onCreateTask={handleCreateTask}
+                  onUpdateTask={handleUpdateTask}
+                  onDeleteTask={handleDeleteTask}
                 />
               ) : activeRoom && activeTab === 'focus' ? (
                 <PomodoroPanel

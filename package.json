@@ -5,7 +5,7 @@
   "description": "Campus study room chat using Node.js built-in HTTP, Vercel, and Neon Postgres",
   "main": "index.js",
   "scripts": {
-    "build": "esbuild src/client.jsx --bundle --format=iife --minify --outfile=public/client.js && node --check index.js && node --check lib/config.js && node --check lib/db.js && node --check lib/security.js && node --check lib/auth.js && node --check lib/rooms.js && node --check lib/messages.js && node --check lib/pomodoro.js && node --check lib/doubts.js && node --check lib/resources.js && node --check lib/realtime.js && node --check lib/backend.js && node --check public/client.js",
+    "build": "esbuild src/client.jsx --bundle --format=iife --minify --outfile=public/client.js && node --check index.js && node --check lib/config.js && node --check lib/db.js && node --check lib/security.js && node --check lib/auth.js && node --check lib/rooms.js && node --check lib/messages.js && node --check lib/pomodoro.js && node --check lib/doubts.js && node --check lib/resources.js && node --check lib/quizzes.js && node --check lib/tasks.js && node --check lib/realtime.js && node --check lib/backend.js && node --check public/client.js",
     "start": "node index.js",
     "dev": "node --watch index.js"
   },
