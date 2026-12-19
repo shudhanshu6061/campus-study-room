@@ -182,10 +182,28 @@ nav .room-select {
   min-width: 0;
 }
 
-nav .room-select span {
+nav .room-select span.room-label {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.unread-badge {
+  flex-shrink: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 nav .room-delete {
@@ -272,11 +290,16 @@ h1 {
   flex-shrink: 0;
 }
 
+.members-dropdown-wrap {
+  position: relative;
+}
+
 #joinees {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
+  height: 32px;
+  padding: 0 10px;
   border-radius: 999px;
   background: var(--raised);
   border: 1px solid var(--hairline);
@@ -286,7 +309,195 @@ h1 {
   color: var(--text-secondary);
 }
 
-#joinees:empty {
+#joinees:hover:not(:disabled) {
+  background: var(--raised-hover);
+  color: var(--text-primary);
+}
+
+.members-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 248px;
+  max-height: 320px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(31, 27, 22, 0.12);
+  padding: 10px;
+  z-index: 30;
+}
+
+.members-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 8px;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.members-count {
+  font-weight: 500;
+  color: var(--live);
+}
+
+.members-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.member-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.member-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.member-role {
+  font-size: 11px;
+  text-transform: capitalize;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--text-muted);
+}
+
+.csr-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.csr-avatar-img {
+  border-radius: 999px;
+  object-fit: cover;
+  border: 1px solid var(--hairline);
+}
+
+.csr-avatar-amber {
+  background: #f4e6cf;
+  color: #7c4a12;
+}
+
+.csr-avatar-slate {
+  background: #e4e6eb;
+  color: #374151;
+}
+
+.csr-presence-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1.5px solid var(--surface);
+}
+
+.csr-presence-dot.is-online {
+  background: var(--live);
+}
+
+.csr-presence-dot.is-offline {
+  background: #a8a29e;
+}
+
+.load-older-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.load-older-btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  border-radius: 999px;
+}
+
+.spin {
+  animation: csr-spin 0.9s linear infinite;
+}
+
+@keyframes csr-spin {
+  to { transform: rotate(360deg); }
+}
+
+.msg-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.msg-content {
+  flex: 1;
+  min-width: 0;
+}
+
+article.is-pending {
+  opacity: 0.72;
+}
+
+.delivery-badge {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
+}
+
+.delivery-badge.is-sent {
+  color: var(--accent);
+}
+
+.delivery-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.retry-msg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  border-radius: 999px;
+  background: rgba(220, 38, 38, 0.1);
+  color: var(--danger);
+}
+
+.retry-msg-btn:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.18);
+}
+
+.typing-bar {
+  min-height: 18px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.typing-bar:empty {
   display: none;
 }
 
