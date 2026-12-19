@@ -10,26 +10,39 @@ import DoubtsPanel from './components/DoubtsPanel';
 import ResourcesPanel from './components/ResourcesPanel';
 import QuizzesPanel from './components/QuizzesPanel';
 import TasksPanel from './components/TasksPanel';
+import DashboardPanel from './components/DashboardPanel';
+import ProfileSettingsModal from './components/ProfileSettingsModal';
+import RoomSettingsModal from './components/RoomSettingsModal';
+import NotificationsModal from './components/NotificationsModal';
 import { apiFetch, createUuid } from './lib/api';
 import {
   ArrowDown,
+  Atom,
+  Bell,
   BookOpen,
   Bookmark,
+  Calculator,
   Check,
   CheckSquare,
   ChevronUp,
+  Code2,
   Copy,
+  Cpu,
   Download,
   FileText,
+  FlaskConical,
   FolderOpen,
+  GraduationCap,
   Hash,
   HelpCircle,
+  LayoutDashboard,
   ListChecks,
   Loader2,
   LogOut,
   Menu,
   MessageSquare,
   Moon,
+  PanelRight,
   Paperclip,
   Pin,
   PinOff,
@@ -37,13 +50,31 @@ import {
   Reply,
   Search,
   SendHorizontal,
+  Settings,
   Sun,
   Timer,
   Trash2,
   Upload,
+  User,
   Users,
   X
 } from 'lucide-react';
+
+const ROOM_ICONS = {
+  hash: Hash,
+  book: BookOpen,
+  code: Code2,
+  cpu: Cpu,
+  atom: Atom,
+  flask: FlaskConical,
+  calculator: Calculator,
+  graduation: GraduationCap
+};
+
+function RoomIcon({ icon, className = 'icon' }) {
+  const IconComp = ROOM_ICONS[icon] || Hash;
+  return <IconComp className={className} aria-hidden="true" />;
+}
 
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
@@ -254,6 +285,19 @@ function App() {
   const [taskStatusFilter, setTaskStatusFilter] = useState('all');
   const [taskMineOnly, setTaskMineOnly] = useState(false);
   const [taskSearchQuery, setTaskSearchQuery] = useState('');
+
+  // Phase 5: Dashboard, Profile, Settings, Notifications, Room Admin, Right Sidebar
+  const [mainView, setMainView] = useState('room'); // 'room' | 'dashboard'
+  const [dashboardData, setDashboardData] = useState(null);
+  const [dashboardLoading, setDashboardLoading] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileModalTab, setProfileModalTab] = useState('profile');
+  const [roomSettingsOpen, setRoomSettingsOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [rightSidebarOpen, setRightSidebarOpen] = useState(false);
 
   const pomoSoundRef = useRef(pomoSoundEnabled);
   pomoSoundRef.current = pomoSoundEnabled;
@@ -654,9 +698,41 @@ function App() {
     });
 
     sock.on('notification:mention', payload => {
+      setUnreadNotifications(c => c + 1);
       if (payload?.fromName) {
         showToast(`${payload.fromName} mentioned you in #${payload.room}`);
       }
+    });
+
+    sock.on('room:updated', updated => {
+      if (!updated?.slug) return;
+      setRooms(prev =>
+        prev.map(r =>
+          r.slug === updated.slug
+            ? {
+                ...r,
+                name: updated.name ?? r.name,
+                description: updated.description ?? r.description,
+                icon: updated.icon ?? r.icon,
+                inviteCode: updated.inviteCode ?? r.inviteCode
+              }
+            : r
+        )
+      );
+    });
+
+    sock.on('room:removed', payload => {
+      const removedSlug = payload?.slug;
+      if (!removedSlug) return;
+      showToast(`You were removed from #${removedSlug}`);
+      setRooms(prev => {
+        const remaining = prev.filter(r => r.slug !== removedSlug);
+        if (roomRef.current === removedSlug) {
+          if (remaining.length) openRoomRef.current(remaining[0].slug, remaining);
+          else showNoRoomsState('You were removed from this room.');
+        }
+        return remaining;
+      });
     });
 
     sock.on('pomodoro:state', state => {
@@ -835,6 +911,7 @@ function App() {
       }
 
       lastMessageIdRef.current = 0;
+      setMainView('room');
       setNoRoomsNotice('');
       setRoom(nextSlug);
       roomRef.current = nextSlug;
@@ -2011,6 +2088,168 @@ function App() {
     showToast('Task deleted');
   };
 
+  // Phase 5: Dashboard, Profile, Notifications & Room Admin handlers
+  const loadDashboardData = useCallback(async () => {
+    setDashboardLoading(true);
+    try {
+      const res = await apiFetch('/dashboard');
+      if (res.ok) setDashboardData(await res.json());
+    } finally {
+      setDashboardLoading(false);
+    }
+  }, []);
+
+  const openDashboardView = () => {
+    setSidebarOpen(false);
+    setMainView('dashboard');
+    loadDashboardData();
+  };
+
+  useEffect(() => {
+    if (!currentUser) return;
+    apiFetch('/notifications')
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (data) {
+          setNotifications(data.notifications || []);
+          setUnreadNotifications(data.unreadCount || 0);
+        }
+      })
+      .catch(() => {});
+  }, [currentUser]);
+
+  const openNotificationsModal = async () => {
+    setSidebarOpen(false);
+    setNotificationsOpen(true);
+    setNotificationsLoading(true);
+    try {
+      const res = await apiFetch('/notifications');
+      if (res.ok) {
+        const data = await res.json();
+        setNotifications(data.notifications || []);
+        setUnreadNotifications(data.unreadCount || 0);
+      }
+    } finally {
+      setNotificationsLoading(false);
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    const res = await apiFetch('/notifications/read', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    if (res.ok) {
+      setNotifications(prev => prev.map(n => ({ ...n, readAt: n.readAt || Date.now() })));
+      setUnreadNotifications(0);
+    }
+  };
+
+  const handleSaveProfile = async payload => {
+    const res = await apiFetch('/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) return { error: (await res.text()) || 'Could not update profile.' };
+    const data = await res.json();
+    if (data.user) {
+      setCurrentUser(data.user);
+      if (mainView === 'dashboard') loadDashboardData();
+    }
+    showToast('Profile updated');
+    return { ok: true };
+  };
+
+  const handleUploadAvatar = async imageDataUrl => {
+    const res = await apiFetch('/profile/avatar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: imageDataUrl })
+    });
+    if (!res.ok) return { error: (await res.text()) || 'Could not update avatar.' };
+    const data = await res.json();
+    if (data.user) setCurrentUser(data.user);
+    return { ok: true };
+  };
+
+  const handleChangePassword = async (currentPassword, newPassword) => {
+    const res = await apiFetch('/profile/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword, newPassword })
+    });
+    if (!res.ok) return { error: (await res.text()) || 'Could not update password.' };
+    showToast('Password updated');
+    return { ok: true };
+  };
+
+  const handleUpdateRoomSettings = async payload => {
+    const res = await apiFetch(`/rooms/settings?room=${encodeURIComponent(room)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) return { error: (await res.text()) || 'Could not update room.' };
+    const data = await res.json();
+    if (data.room) {
+      setRooms(prev => prev.map(r => (r.slug === room ? { ...r, ...data.room } : r)));
+    }
+    return { ok: true };
+  };
+
+  const handleUpdateMemberRole = async (userId, nextRole) => {
+    const res = await apiFetch(`/rooms/members/role?room=${encodeURIComponent(room)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId, role: nextRole })
+    });
+    if (!res.ok) {
+      showToast((await res.text()) || 'Could not update role.');
+      return;
+    }
+    setMembers(prev => prev.map(m => (m.id === userId ? { ...m, role: nextRole } : m)));
+    showToast(`Member role updated to ${nextRole}`);
+  };
+
+  const handleRemoveRoomMember = async userId => {
+    const res = await apiFetch(`/rooms/members/remove?room=${encodeURIComponent(room)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId })
+    });
+    if (!res.ok) {
+      showToast((await res.text()) || 'Could not remove member.');
+      return;
+    }
+    setMembers(prev => prev.filter(m => m.id !== userId));
+    showToast('Member removed from room');
+  };
+
+  const handleRegenerateInvite = async () => {
+    const res = await apiFetch(`/rooms/invite/regenerate?room=${encodeURIComponent(room)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    if (!res.ok) return { error: (await res.text()) || 'Could not regenerate invite.' };
+    const data = await res.json();
+    setRooms(prev => prev.map(r => (r.slug === room ? { ...r, inviteCode: data.inviteCode } : r)));
+    return { ok: true };
+  };
+
+  const handleUpdateNotifyPref = async notifyPref => {
+    const res = await apiFetch(`/rooms/preferences?room=${encodeURIComponent(room)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notifyPref })
+    });
+    if (!res.ok) return { error: (await res.text()) || 'Could not update preference.' };
+    setRooms(prev => prev.map(r => (r.slug === room ? { ...r, notifyPref } : r)));
+    return { ok: true };
+  };
+
   const openNewRoomModal = () => {
     if (!currentUser) {
       setAuthOpen(true);
@@ -2108,10 +2347,18 @@ function App() {
               >
                 {theme === 'dark' ? <Sun className="icon" aria-hidden="true" /> : <Moon className="icon" aria-hidden="true" />}
               </button>
-              <div className="identity-chip">
+              <button
+                type="button"
+                className="identity-chip"
+                title="Edit student profile"
+                onClick={() => {
+                  setProfileModalTab('profile');
+                  setProfileModalOpen(true);
+                }}
+              >
                 <Avatar name={currentUser.name} avatarUrl={currentUser.avatarUrl} size="sm" />
                 <span id="identity">{currentUser.name}</span>
-              </div>
+              </button>
               <motion.button
                 id="logout-btn"
                 type="button"
@@ -2126,7 +2373,7 @@ function App() {
             </div>
           </header>
 
-          <main className="workspace-main">
+          <main className={`workspace-main ${rightSidebarOpen && mainView === 'room' && activeRoom ? 'has-right-sidebar' : ''}`}>
             {sidebarOpen && (
               <div
                 className="sidebar-backdrop"
@@ -2136,7 +2383,7 @@ function App() {
             )}
             <aside className={`rooms-sidebar ${sidebarOpen ? 'is-open' : ''}`}>
               <div className="sidebar-head">
-                <h2>Study rooms</h2>
+                <h2>Workspace</h2>
                 <button
                   type="button"
                   className="secondary sidebar-close-btn"
@@ -2146,10 +2393,20 @@ function App() {
                   <X className="icon" aria-hidden="true" />
                 </button>
               </div>
+              <button
+                type="button"
+                id="nav-dashboard-btn"
+                className={`sidebar-util-btn ${mainView === 'dashboard' ? 'is-active' : ''}`}
+                onClick={openDashboardView}
+              >
+                <LayoutDashboard className="icon" aria-hidden="true" />
+                <span>Dashboard</span>
+              </button>
+              <div className="sidebar-section-label">My study rooms</div>
               <nav id="rooms" aria-label="Study rooms">
                 <AnimatePresence initial={false}>
                   {rooms.map(item => {
-                    const isCurrent = item.slug === room;
+                    const isCurrent = mainView === 'room' && item.slug === room;
                     const actionLabel = item.isOwner ? 'Delete' : 'Leave';
                     return (
                       <motion.div
@@ -2167,11 +2424,11 @@ function App() {
                           data-room={item.slug}
                           aria-current={String(isCurrent)}
                           onClick={() => {
-                            if (item.slug !== room) openRoom(item.slug);
+                            if (item.slug !== room || mainView !== 'room') openRoom(item.slug);
                             else setSidebarOpen(false);
                           }}
                         >
-                          <Hash className="icon" aria-hidden="true" />
+                          <RoomIcon icon={item.icon} className="icon" />
                           <span className="room-label">{item.name}</span>
                           {item.unreadCount > 0 && (
                             <span className="unread-badge" aria-label={`${item.unreadCount} unread messages`}>
@@ -2194,6 +2451,15 @@ function App() {
                 </AnimatePresence>
               </nav>
               <div className="sidebar-footer">
+                <motion.button
+                  id="new-room"
+                  type="button"
+                  whileTap={{ scale: 0.98 }}
+                  onClick={openNewRoomModal}
+                >
+                  <Plus className="icon" aria-hidden="true" />
+                  <span>Create room</span>
+                </motion.button>
                 <button
                   type="button"
                   id="saved-messages-btn"
@@ -2203,18 +2469,64 @@ function App() {
                   <Bookmark className="icon" aria-hidden="true" />
                   <span>Saved messages</span>
                 </button>
-                <motion.button
-                  id="new-room"
+                <button
                   type="button"
-                  whileTap={{ scale: 0.98 }}
-                  onClick={openNewRoomModal}
+                  id="notifications-btn"
+                  className="sidebar-util-btn"
+                  onClick={openNotificationsModal}
                 >
-                  <Plus className="icon" aria-hidden="true" />
-                  <span>New room</span>
-                </motion.button>
+                  <Bell className="icon" aria-hidden="true" />
+                  <span className="room-label">Notifications</span>
+                  {unreadNotifications > 0 && (
+                    <span className="unread-badge">{unreadNotifications > 99 ? '99+' : unreadNotifications}</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  id="profile-nav-btn"
+                  className="sidebar-util-btn"
+                  onClick={() => {
+                    setSidebarOpen(false);
+                    setProfileModalTab('profile');
+                    setProfileModalOpen(true);
+                  }}
+                >
+                  <User className="icon" aria-hidden="true" />
+                  <span>User profile</span>
+                </button>
+                <button
+                  type="button"
+                  id="settings-nav-btn"
+                  className="sidebar-util-btn"
+                  onClick={() => {
+                    setSidebarOpen(false);
+                    setProfileModalTab('settings');
+                    setProfileModalOpen(true);
+                  }}
+                >
+                  <Settings className="icon" aria-hidden="true" />
+                  <span>Settings</span>
+                </button>
               </div>
             </aside>
 
+            {mainView === 'dashboard' ? (
+              <section id="dashboard-section" className="dashboard-section-wrap">
+                <DashboardPanel
+                  user={currentUser}
+                  data={dashboardData}
+                  loading={dashboardLoading}
+                  onOpenRoom={(targetSlug, targetTab) => {
+                    openRoom(targetSlug);
+                    if (targetTab) setActiveTab(targetTab);
+                  }}
+                  onUpdateDailyGoal={async mins => {
+                    const res = await handleSaveProfile({ dailyGoalMinutes: mins });
+                    return Boolean(res?.ok);
+                  }}
+                />
+              </section>
+            ) : (
             <section
               id="room-section"
               onDragEnter={handleDragEnter}
@@ -2233,13 +2545,19 @@ function App() {
 
               <div className="top">
                 <div className="top-title-group">
-                  <h1 id="title">
-                    {activeRoom
-                      ? activeRoom.name
-                      : currentUser && !rooms.length
-                        ? 'Your study rooms'
-                        : 'Select a room'}
-                  </h1>
+                  {activeRoom && <RoomIcon icon={activeRoom.icon} className="icon title-room-icon" />}
+                  <div className="top-title-stack">
+                    <h1 id="title">
+                      {activeRoom
+                        ? activeRoom.name
+                        : currentUser && !rooms.length
+                          ? 'Your study rooms'
+                          : 'Select a room'}
+                    </h1>
+                    {activeRoom?.description && (
+                      <span className="room-subtitle">{activeRoom.description}</span>
+                    )}
+                  </div>
                   {status.visible && (
                     <span id="status" role="status" data-state={status.state}>
                       <span className="dot" aria-hidden="true" />
@@ -2375,6 +2693,32 @@ function App() {
                         </div>
                       )}
                     </div>
+                  )}
+
+                  {activeRoom && (
+                    <button
+                      type="button"
+                      id="room-settings-btn"
+                      className="secondary btn-icon header-pill-btn"
+                      aria-label="Room settings"
+                      title="Room settings"
+                      onClick={() => setRoomSettingsOpen(true)}
+                    >
+                      <Settings className="icon" aria-hidden="true" />
+                    </button>
+                  )}
+
+                  {activeRoom && (
+                    <button
+                      type="button"
+                      id="right-sidebar-toggle"
+                      className={`secondary btn-icon header-pill-btn ${rightSidebarOpen ? 'is-active' : ''}`}
+                      aria-label="Toggle study context sidebar"
+                      title="Room overview sidebar"
+                      onClick={() => setRightSidebarOpen(v => !v)}
+                    >
+                      <PanelRight className="icon" aria-hidden="true" />
+                    </button>
                   )}
 
                   {activeRoom && (
@@ -2864,8 +3208,165 @@ function App() {
                 </>
               )}
             </section>
+            )}
+
+            {mainView === 'room' && activeRoom && rightSidebarOpen && (
+              <aside className="right-context-sidebar" aria-label="Room overview">
+                <div className="right-ctx-section">
+                  <div className="right-ctx-head">
+                    <span>Participants ({onlineCount}/{members.length})</span>
+                  </div>
+                  <ul className="members-list">
+                    {members.slice(0, 8).map(m => (
+                      <li key={m.id} className="member-row">
+                        <Avatar name={m.name} avatarUrl={m.avatarUrl} size="sm" online={m.online} />
+                        <span className="member-name">{m.name}</span>
+                        {m.role !== 'member' && <span className="member-role">{m.role}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="right-ctx-section">
+                  <div className="right-ctx-head">
+                    <span>Pomodoro Timer</span>
+                    <button type="button" className="secondary btn-sm" onClick={() => setActiveTab('focus')}>
+                      Open
+                    </button>
+                  </div>
+                  <div className="right-pomo-mini">
+                    <strong>
+                      {pomoBadgeTick ||
+                        formatMmSs(
+                          pomodoroState
+                            ? computeLiveRemaining(pomodoroState, clockOffsetMs)
+                            : 1500
+                        )}
+                    </strong>
+                    <button
+                      type="button"
+                      className="btn-sm"
+                      onClick={() =>
+                        handlePomodoroAction({
+                          action: pomodoroState?.status === 'running' ? 'pause' : 'start'
+                        })
+                      }
+                    >
+                      {pomodoroState?.status === 'running' ? 'Pause' : 'Start'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="right-ctx-section">
+                  <div className="right-ctx-head">
+                    <span>Pinned ({pinnedMessages.length})</span>
+                  </div>
+                  {pinnedMessages.length === 0 ? (
+                    <p className="panel-sub">No pinned messages.</p>
+                  ) : (
+                    <ul className="pins-list">
+                      {pinnedMessages.slice(0, 3).map(pm => (
+                        <li key={pm.id}>
+                          <button
+                            type="button"
+                            className="pin-jump-btn"
+                            onClick={() => {
+                              setActiveTab('chat');
+                              setTimeout(() => jumpToMessage(pm.id), 100);
+                            }}
+                          >
+                            <span className="pin-author">{pm.author}</span>
+                            <span className="pin-snippet">{pm.body || pm.attachment?.name || 'Attachment'}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="right-ctx-section">
+                  <div className="right-ctx-head">
+                    <span>Upcoming Tasks</span>
+                    <button type="button" className="secondary btn-sm" onClick={() => setActiveTab('tasks')}>
+                      All
+                    </button>
+                  </div>
+                  {tasks.filter(t => t.status !== 'completed').length === 0 ? (
+                    <p className="panel-sub">No pending tasks loaded.</p>
+                  ) : (
+                    <ul className="pins-list">
+                      {tasks
+                        .filter(t => t.status !== 'completed')
+                        .slice(0, 3)
+                        .map(t => (
+                          <li key={t.id} className="right-ctx-item">
+                            <span>{t.title}</span>
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="right-ctx-section">
+                  <div className="right-ctx-head">
+                    <span>Quick Resources</span>
+                    <button type="button" className="secondary btn-sm" onClick={() => setActiveTab('resources')}>
+                      All
+                    </button>
+                  </div>
+                  {resources.length === 0 ? (
+                    <p className="panel-sub">Open Resources tab to view shared files.</p>
+                  ) : (
+                    <ul className="pins-list">
+                      {resources.slice(0, 3).map(r => (
+                        <li key={r.id} className="right-ctx-item">
+                          <span>{r.title}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </aside>
+            )}
           </main>
         </div>
+      )}
+
+      {currentUser && (
+        <>
+          <ProfileSettingsModal
+            open={profileModalOpen}
+            initialTab={profileModalTab}
+            user={currentUser}
+            theme={theme}
+            onClose={() => setProfileModalOpen(false)}
+            onSaveProfile={handleSaveProfile}
+            onUploadAvatar={handleUploadAvatar}
+            onChangePassword={handleChangePassword}
+            onChangeTheme={nextTheme => setTheme(nextTheme)}
+          />
+          <RoomSettingsModal
+            open={roomSettingsOpen}
+            room={activeRoom}
+            currentUser={currentUser}
+            members={members}
+            onClose={() => setRoomSettingsOpen(false)}
+            onUpdateRoom={handleUpdateRoomSettings}
+            onUpdateRole={handleUpdateMemberRole}
+            onRemoveMember={handleRemoveRoomMember}
+            onRegenerateInvite={handleRegenerateInvite}
+            onUpdateNotifyPref={handleUpdateNotifyPref}
+            onPromptDeleteOrLeave={promptDeleteRoom}
+          />
+          <NotificationsModal
+            open={notificationsOpen}
+            notifications={notifications}
+            loading={notificationsLoading}
+            onClose={() => setNotificationsOpen(false)}
+            onMarkAllRead={handleMarkAllNotificationsRead}
+            onOpenRoom={targetSlug => openRoom(targetSlug)}
+          />
+        </>
       )}
 
       {toast && (
