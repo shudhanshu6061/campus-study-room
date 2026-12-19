@@ -5,6 +5,9 @@ import { io } from 'socket.io-client';
 import FeaturesShowcase from './FeaturesShowcase';
 import Avatar from './components/Avatar';
 import MessageItem from './components/MessageItem';
+import PomodoroPanel, { computeLiveRemaining, formatMmSs, playCompletionChime } from './components/PomodoroPanel';
+import DoubtsPanel from './components/DoubtsPanel';
+import ResourcesPanel from './components/ResourcesPanel';
 import { apiFetch, createUuid } from './lib/api';
 import {
   ArrowDown,
@@ -15,10 +18,13 @@ import {
   Copy,
   Download,
   FileText,
+  FolderOpen,
   Hash,
+  HelpCircle,
   Loader2,
   LogOut,
   Menu,
+  MessageSquare,
   Moon,
   Paperclip,
   Pin,
@@ -28,6 +34,7 @@ import {
   Search,
   SendHorizontal,
   Sun,
+  Timer,
   Trash2,
   Upload,
   Users,
@@ -204,6 +211,29 @@ function App() {
 
   const [viewerImage, setViewerImage] = useState(null);
   const [viewerPdf, setViewerPdf] = useState(null);
+
+  // Phase 3: Room Tabs, Pomodoro, Doubts, Resources
+  const [activeTab, setActiveTab] = useState('chat');
+  const [pomodoroState, setPomodoroState] = useState(null);
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [pomodoroHistory, setPomodoroHistory] = useState([]);
+  const [todayStudyStats, setTodayStudyStats] = useState({ focusSeconds: 0, sessionsCount: 0 });
+  const [pomoSoundEnabled, setPomoSoundEnabled] = useState(() => localStorage.getItem('csr_pomo_sound') !== '0');
+  const [pomoBadgeTick, setPomoBadgeTick] = useState('');
+
+  const [doubts, setDoubts] = useState([]);
+  const [doubtsLoading, setDoubtsLoading] = useState(false);
+  const [doubtStatusFilter, setDoubtStatusFilter] = useState('all');
+  const [doubtSearchQuery, setDoubtSearchQuery] = useState('');
+
+  const [resources, setResources] = useState([]);
+  const [resourcesLoading, setResourcesLoading] = useState(false);
+  const [resourceCategory, setResourceCategory] = useState('all');
+  const [resourceBookmarkedOnly, setResourceBookmarkedOnly] = useState(false);
+  const [resourceSearchQuery, setResourceSearchQuery] = useState('');
+
+  const pomoSoundRef = useRef(pomoSoundEnabled);
+  pomoSoundRef.current = pomoSoundEnabled;
 
   // Refs
   const pendingInviteRef = useRef(new URLSearchParams(location.search).get('join') || '');
@@ -474,6 +504,12 @@ function App() {
         }
         if (Array.isArray(res.members)) setMembers(res.members);
         if (Array.isArray(res.pinnedMessages)) setPinnedMessages(res.pinnedMessages);
+        if (res.pomodoro?.state) {
+          setPomodoroState(res.pomodoro.state);
+          setClockOffsetMs((res.pomodoro.state.serverTime || Date.now()) - Date.now());
+          setPomodoroHistory(res.pomodoro.history || []);
+          if (res.pomodoro.todayStats) setTodayStudyStats(res.pomodoro.todayStats);
+        }
       });
     },
     [markRoomAsRead, scrollToBottom]
@@ -600,6 +636,90 @@ function App() {
       }
     });
 
+    sock.on('pomodoro:state', state => {
+      if (!state || state.room !== roomRef.current) return;
+      setPomodoroState(state);
+      if (state.serverTime) setClockOffsetMs(state.serverTime - Date.now());
+    });
+
+    sock.on('pomodoro:completed', payload => {
+      if (!payload || payload.room !== roomRef.current) return;
+      if (pomoSoundRef.current) playCompletionChime();
+      showToast('Pomodoro session completed!');
+      apiFetch(`/pomodoro?room=${encodeURIComponent(payload.room)}`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (data && roomRef.current === payload.room) {
+            if (data.state) setPomodoroState(data.state);
+            if (Array.isArray(data.history)) setPomodoroHistory(data.history);
+            if (data.todayStats) setTodayStudyStats(data.todayStats);
+          }
+        })
+        .catch(() => {});
+    });
+
+    sock.on('doubt:new', doubt => {
+      if (!doubt || doubt.room !== roomRef.current) return;
+      setDoubts(prev => (prev.some(d => d.id === doubt.id) ? prev : [doubt, ...prev]));
+      setMessages(prev =>
+        prev.map(m => (m.id === doubt.id ? { ...m, isDoubt: true, doubtStatus: doubt.doubtStatus } : m))
+      );
+    });
+
+    sock.on('doubt:answer', payload => {
+      if (!payload?.answer) return;
+      setDoubts(prev =>
+        prev.map(d => {
+          if (d.id !== payload.answer.questionId) return d;
+          const exists = d.answers.some(a => a.id === payload.answer.id);
+          return {
+            ...d,
+            doubtStatus: payload.doubtStatus || d.doubtStatus,
+            answers: exists ? d.answers : [...d.answers, payload.answer]
+          };
+        })
+      );
+    });
+
+    sock.on('doubt:upvote', payload => {
+      if (!payload?.answerId) return;
+      setDoubts(prev =>
+        prev.map(d =>
+          d.id !== payload.questionId
+            ? d
+            : {
+                ...d,
+                answers: d.answers.map(a =>
+                  a.id === payload.answerId
+                    ? { ...a, upvotesCount: payload.upvotesCount, upvoterIds: payload.upvoterIds }
+                    : a
+                )
+              }
+        )
+      );
+    });
+
+    sock.on('doubt:accepted', payload => {
+      if (!payload?.questionId) return;
+      setDoubts(prev =>
+        prev.map(d =>
+          d.id === payload.questionId
+            ? { ...d, acceptedAnswerId: payload.acceptedAnswerId, doubtStatus: payload.doubtStatus }
+            : d
+        )
+      );
+    });
+
+    sock.on('resource:new', resource => {
+      if (!resource || resource.room !== roomRef.current) return;
+      setResources(prev => (prev.some(r => r.id === resource.id) ? prev : [resource, ...prev]));
+    });
+
+    sock.on('resource:deleted', payload => {
+      if (!payload?.id || payload.room !== roomRef.current) return;
+      setResources(prev => prev.filter(r => r.id !== payload.id));
+    });
+
     sock.on('presence:update', payload => {
       if (!payload || payload.room !== roomRef.current) return;
       if (Array.isArray(payload.members)) {
@@ -672,6 +792,11 @@ function App() {
       setTypingUsers([]);
       setMessages([]);
       setPinnedMessages([]);
+      setActiveTab('chat');
+      setPomodoroState(null);
+      setPomodoroHistory([]);
+      setDoubts([]);
+      setResources([]);
       setRoomLoading(true);
       setHasMoreHistory(false);
       setShowJumpLatest(false);
@@ -1442,6 +1567,227 @@ function App() {
     }
   };
 
+  // Phase 3: Live Pomodoro Tab Badge
+  useEffect(() => {
+    if (pomodoroState?.status !== 'running') {
+      setPomoBadgeTick('');
+      return undefined;
+    }
+    const update = () => {
+      setPomoBadgeTick(formatMmSs(computeLiveRemaining(pomodoroState, clockOffsetMs)));
+    };
+    update();
+    const id = setInterval(update, 1000);
+    return () => clearInterval(id);
+  }, [pomodoroState, clockOffsetMs]);
+
+  const refreshPomodoroStats = useCallback(async () => {
+    if (!room) return;
+    const res = await apiFetch(`/pomodoro?room=${encodeURIComponent(room)}`).catch(() => null);
+    if (res?.ok && roomRef.current === room) {
+      const data = await res.json();
+      if (data.state) {
+        setPomodoroState(data.state);
+        setClockOffsetMs((data.state.serverTime || Date.now()) - Date.now());
+      }
+      if (Array.isArray(data.history)) setPomodoroHistory(data.history);
+      if (data.todayStats) setTodayStudyStats(data.todayStats);
+    }
+  }, [room]);
+
+  const handlePomodoroAction = async payload => {
+    if (!room) return;
+    const sock = socketRef.current;
+    if (sock?.connected) {
+      await new Promise(resolve => {
+        sock.emit('pomodoro:action', { room, ...payload }, res => {
+          if (!res?.ok) showToast(res?.error || 'Could not update timer.');
+          resolve();
+        });
+      });
+      return;
+    }
+    const res = await apiFetch(`/pomodoro?room=${encodeURIComponent(room)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.state) setPomodoroState(data.state);
+    }
+  };
+
+  const togglePomoSound = () => {
+    setPomoSoundEnabled(prev => {
+      const next = !prev;
+      localStorage.setItem('csr_pomo_sound', next ? '1' : '0');
+      return next;
+    });
+  };
+
+  // Fetch Doubts when Doubts tab or filters change
+  useEffect(() => {
+    if (!room || activeTab !== 'doubts') return undefined;
+    let active = true;
+    setDoubtsLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({
+          room,
+          status: doubtStatusFilter,
+          q: doubtSearchQuery.trim()
+        });
+        const res = await apiFetch(`/doubts?${params.toString()}`);
+        if (active && res.ok) {
+          const data = await res.json();
+          setDoubts(Array.isArray(data.doubts) ? data.doubts : []);
+        }
+      } finally {
+        if (active) setDoubtsLoading(false);
+      }
+    }, doubtSearchQuery ? 250 : 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [room, activeTab, doubtStatusFilter, doubtSearchQuery]);
+
+  // Fetch Resources when Resources tab or filters change
+  useEffect(() => {
+    if (!room || activeTab !== 'resources') return undefined;
+    let active = true;
+    setResourcesLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({
+          room,
+          category: resourceCategory,
+          q: resourceSearchQuery.trim(),
+          bookmarked: resourceBookmarkedOnly ? '1' : '0'
+        });
+        const res = await apiFetch(`/resources?${params.toString()}`);
+        if (active && res.ok) {
+          const data = await res.json();
+          setResources(Array.isArray(data.resources) ? data.resources : []);
+        }
+      } finally {
+        if (active) setResourcesLoading(false);
+      }
+    }, resourceSearchQuery ? 250 : 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [room, activeTab, resourceCategory, resourceBookmarkedOnly, resourceSearchQuery]);
+
+  const handleAskDoubt = async body => {
+    const res = await apiFetch(`/doubts?room=${encodeURIComponent(room)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body, clientMsgId: createUuid() })
+    });
+    if (!res.ok) {
+      showToast((await res.text()) || 'Could not post doubt.');
+      return false;
+    }
+    showToast('Doubt posted');
+    return true;
+  };
+
+  const handleMarkMessageAsDoubt = async messageId => {
+    const res = await apiFetch(
+      `/doubts/convert?room=${encodeURIComponent(room)}&id=${encodeURIComponent(messageId)}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) }
+    );
+    if (!res.ok) {
+      showToast((await res.text()) || 'Could not mark as doubt.');
+      return;
+    }
+    setMessages(prev =>
+      prev.map(m => (m.id === messageId ? { ...m, isDoubt: true, doubtStatus: 'unanswered' } : m))
+    );
+    showToast('Added to Doubts tab');
+  };
+
+  const handlePostDoubtAnswer = async (questionId, body) => {
+    const res = await apiFetch(
+      `/doubts/answer?room=${encodeURIComponent(room)}&id=${encodeURIComponent(questionId)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body })
+      }
+    );
+    if (!res.ok) {
+      showToast((await res.text()) || 'Could not post answer.');
+      return false;
+    }
+    return true;
+  };
+
+  const handleToggleDoubtUpvote = async answerId => {
+    const res = await apiFetch(
+      `/doubts/upvote?room=${encodeURIComponent(room)}&answerId=${encodeURIComponent(answerId)}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) }
+    );
+    if (!res.ok) showToast((await res.text()) || 'Could not upvote.');
+  };
+
+  const handleAcceptDoubtAnswer = async (questionId, answerId) => {
+    const res = await apiFetch(
+      `/doubts/accept?room=${encodeURIComponent(room)}&id=${encodeURIComponent(questionId)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ answerId })
+      }
+    );
+    if (!res.ok) {
+      showToast((await res.text()) || 'Not authorized to accept answer.');
+      return;
+    }
+    const data = await res.json();
+    showToast(data.acceptedAnswerId ? 'Marked as accepted answer' : 'Accepted answer cleared');
+  };
+
+  const handleCreateResource = async payload => {
+    const res = await apiFetch(`/resources?room=${encodeURIComponent(room)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      return { error: (await res.text()) || 'Could not save resource.' };
+    }
+    showToast('Resource added to library');
+    return { ok: true };
+  };
+
+  const handleToggleResourceBookmark = async resourceId => {
+    const res = await apiFetch(
+      `/resources/bookmark?room=${encodeURIComponent(room)}&id=${encodeURIComponent(resourceId)}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) }
+    );
+    if (!res.ok) return;
+    const data = await res.json();
+    setResources(prev =>
+      prev.map(r => (r.id === resourceId ? { ...r, bookmarked: data.bookmarked } : r))
+    );
+  };
+
+  const handleDeleteResource = async resourceId => {
+    const res = await apiFetch(
+      `/resources?room=${encodeURIComponent(room)}&id=${encodeURIComponent(resourceId)}`,
+      { method: 'DELETE' }
+    );
+    if (!res.ok) {
+      showToast((await res.text()) || 'Could not delete resource.');
+      return;
+    }
+    showToast('Resource deleted');
+  };
+
   const openNewRoomModal = () => {
     if (!currentUser) {
       setAuthOpen(true);
@@ -1824,6 +2170,104 @@ function App() {
                 </div>
               </div>
 
+              {activeRoom && (
+                <div className="room-tabs-bar" role="tablist" aria-label="Room sections">
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-room-chat"
+                    aria-selected={String(activeTab === 'chat')}
+                    className={`room-nav-tab ${activeTab === 'chat' ? 'is-active' : ''}`}
+                    onClick={() => setActiveTab('chat')}
+                  >
+                    <MessageSquare className="icon-xs" aria-hidden="true" />
+                    <span>Chat</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-room-resources"
+                    aria-selected={String(activeTab === 'resources')}
+                    className={`room-nav-tab ${activeTab === 'resources' ? 'is-active' : ''}`}
+                    onClick={() => setActiveTab('resources')}
+                  >
+                    <FolderOpen className="icon-xs" aria-hidden="true" />
+                    <span>Resources</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-room-doubts"
+                    aria-selected={String(activeTab === 'doubts')}
+                    className={`room-nav-tab ${activeTab === 'doubts' ? 'is-active' : ''}`}
+                    onClick={() => setActiveTab('doubts')}
+                  >
+                    <HelpCircle className="icon-xs" aria-hidden="true" />
+                    <span>Doubts</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-room-focus"
+                    aria-selected={String(activeTab === 'focus')}
+                    className={`room-nav-tab ${activeTab === 'focus' ? 'is-active' : ''}`}
+                    onClick={() => setActiveTab('focus')}
+                  >
+                    <Timer className="icon-xs" aria-hidden="true" />
+                    <span>Focus Room</span>
+                    {pomoBadgeTick && <span className="tab-live-timer">{pomoBadgeTick}</span>}
+                  </button>
+                </div>
+              )}
+
+              {activeRoom && activeTab === 'resources' ? (
+                <ResourcesPanel
+                  currentUser={currentUser}
+                  canModerate={canModerate}
+                  resources={resources}
+                  loading={resourcesLoading}
+                  categoryFilter={resourceCategory}
+                  bookmarkedOnly={resourceBookmarkedOnly}
+                  searchQuery={resourceSearchQuery}
+                  onChangeCategory={setResourceCategory}
+                  onToggleBookmarkedOnly={setResourceBookmarkedOnly}
+                  onChangeSearch={setResourceSearchQuery}
+                  onCreateResource={handleCreateResource}
+                  onToggleBookmark={handleToggleResourceBookmark}
+                  onDeleteResource={handleDeleteResource}
+                  onOpenImage={setViewerImage}
+                  onOpenPdf={setViewerPdf}
+                />
+              ) : activeRoom && activeTab === 'doubts' ? (
+                <DoubtsPanel
+                  room={room}
+                  currentUser={currentUser}
+                  canModerate={canModerate}
+                  members={members}
+                  doubts={doubts}
+                  loading={doubtsLoading}
+                  statusFilter={doubtStatusFilter}
+                  searchQuery={doubtSearchQuery}
+                  onChangeFilter={setDoubtStatusFilter}
+                  onChangeSearch={setDoubtSearchQuery}
+                  onAskDoubt={handleAskDoubt}
+                  onPostAnswer={handlePostDoubtAnswer}
+                  onToggleUpvote={handleToggleDoubtUpvote}
+                  onAcceptAnswer={handleAcceptDoubtAnswer}
+                />
+              ) : activeRoom && activeTab === 'focus' ? (
+                <PomodoroPanel
+                  pomodoroState={pomodoroState}
+                  clockOffsetMs={clockOffsetMs}
+                  history={pomodoroHistory}
+                  todayStats={todayStudyStats}
+                  soundEnabled={pomoSoundEnabled}
+                  onToggleSound={togglePomoSound}
+                  onAction={handlePomodoroAction}
+                  onRefreshStats={refreshPomodoroStats}
+                />
+              ) : (
+                <>
               {searchOpen && activeRoom && (
                 <div className="room-search-bar">
                   <div className="room-search-input-wrap">
@@ -1966,6 +2410,7 @@ function App() {
                               onPin={handlePinMessage}
                               onBookmark={handleBookmarkMessage}
                               onCopy={handleCopyMessage}
+                              onMarkDoubt={handleMarkMessageAsDoubt}
                               onJumpToMessage={jumpToMessage}
                               onRetry={retryFailedMessage}
                               onOpenImage={setViewerImage}
@@ -2137,6 +2582,8 @@ function App() {
                     {composeError}
                   </small>
                 </form>
+              )}
+                </>
               )}
             </section>
           </main>

@@ -12,6 +12,7 @@ import {
   Download,
   Eye,
   FileText,
+  HelpCircle,
   Pencil,
   Pin,
   PinOff,
@@ -62,6 +63,7 @@ export default function MessageItem({
   onPin,
   onBookmark,
   onCopy,
+  onMarkDoubt,
   onJumpToMessage,
   onRetry,
   onOpenImage,
@@ -324,6 +326,17 @@ export default function MessageItem({
           >
             <Reply className="icon-xs" aria-hidden="true" />
           </button>
+          {!msg.isDoubt && onMarkDoubt && (
+            <button
+              type="button"
+              className="msg-action-btn"
+              title="Mark as academic doubt"
+              aria-label="Mark as doubt"
+              onClick={() => onMarkDoubt(msg.id)}
+            >
+              <HelpCircle className="icon-xs" aria-hidden="true" />
+            </button>
+          )}
           {msg.body && (
             <button
               type="button"
