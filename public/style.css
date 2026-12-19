@@ -878,6 +878,13 @@ article .attachment img {
   line-height: 1.45;
   resize: none;
   outline: none;
+  overflow-y: auto;
+}
+
+.composer-box textarea:placeholder-shown {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .composer-box textarea::placeholder {

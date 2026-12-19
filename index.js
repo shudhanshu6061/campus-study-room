@@ -22,6 +22,17 @@ function createAppServer() {
 
   async function handler(req, res) {
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/favicon.ico' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#1f5c45"/><path d="M9 10.5A2.5 2.5 0 0 1 11.5 8H23v16H11.5A2.5 2.5 0 0 0 9 26.5V10.5z" fill="none" stroke="#fcfbf8" stroke-width="2.2" stroke-linejoin="round"/></svg>';
+      res.writeHead(200, {
+        'Content-Type': 'image/svg+xml',
+        'Content-Length': Buffer.byteLength(svg),
+        'Cache-Control': 'public, max-age=86400',
+        ...getSecurityHeaders(false)
+      });
+      res.end(req.method === 'HEAD' ? undefined : svg);
+      return;
+    }
     const asset = staticAssets.get(url.pathname);
     if (asset && (req.method === 'GET' || req.method === 'HEAD')) {
       const [filePath, contentType, isHtml] = asset;

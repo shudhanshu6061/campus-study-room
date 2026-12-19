@@ -171,6 +171,9 @@ export default function MessageItem({
           ) : editing ? (
             <form className="msg-edit-form" onSubmit={handleSaveEdit}>
               <textarea
+                id={`edit-msg-${msg.id}`}
+                name="editMessageBody"
+                aria-label="Edit message"
                 rows={2}
                 maxLength={2000}
                 value={editText}

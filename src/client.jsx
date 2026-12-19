@@ -1007,6 +1007,11 @@ function App() {
   const handleLogout = async () => {
     await apiFetch('/auth/logout', { method: 'POST' }).catch(() => {});
     handleUnauthorized();
+    setAuthOpen(false);
+    setAuthMode('login');
+    setAuthName('');
+    setAuthEmail('');
+    setAuthPassword('');
   };
 
   const handleCopyLink = async () => {
@@ -1542,6 +1547,7 @@ function App() {
                 id="logout-btn"
                 type="button"
                 className="secondary btn-icon"
+                aria-label="Sign out"
                 whileTap={{ scale: 0.97 }}
                 onClick={handleLogout}
               >
@@ -1754,6 +1760,7 @@ function App() {
                       id="copy-link"
                       type="button"
                       className="secondary btn-icon"
+                      aria-label="Copy room invite link"
                       whileTap={{ scale: 0.97 }}
                       onClick={handleCopyLink}
                     >
@@ -1806,6 +1813,7 @@ function App() {
                       id="delete-room"
                       type="button"
                       className="danger-outline btn-icon"
+                      aria-label={activeRoom.isOwner ? 'Delete room' : 'Leave room'}
                       whileTap={{ scale: 0.97 }}
                       onClick={() => promptDeleteRoom(activeRoom)}
                     >
@@ -2099,7 +2107,7 @@ function App() {
                         rows={1}
                         maxLength={MAX_MESSAGE_LENGTH}
                         aria-label={`Message ${activeRoom.name}`}
-                        placeholder={`Message #${activeRoom.name} (@ to mention, \`\`\` for code)`}
+                        placeholder={`Message #${activeRoom.name}`}
                         value={messageText}
                         onChange={handleMessageInputChange}
                         onKeyDown={handleComposerKeyDown}
@@ -2116,6 +2124,7 @@ function App() {
                         id="send"
                         type="submit"
                         className="btn-icon"
+                        aria-label="Send message"
                         disabled={sending || (!messageText.trim() && !pendingAttachment)}
                         whileTap={{ scale: 0.97 }}
                       >
