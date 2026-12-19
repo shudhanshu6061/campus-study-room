@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { SpeedInsights } from '@vercel/speed-insights/react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { io } from 'socket.io-client';
 import FeaturesShowcase from './FeaturesShowcase';
@@ -3733,4 +3734,9 @@ function App() {
   );
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(
+  <>
+    <App />
+    <SpeedInsights />
+  </>
+);
